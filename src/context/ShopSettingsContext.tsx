@@ -1,65 +1,57 @@
 'use client';
 
 import React, { createContext, useContext, useEffect, useState } from 'react';
+import { DEFAULT_SHOP_SETTINGS, type ShopSettingsData } from '@/lib/catalog';
 
-export interface ShopSettingsData {
-  shopName: string;
-  phone: string;
-  whatsappNumber: string;
-  address: string;
-  openingHours: string;
-  googleMapsUrl: string;
-  logoUrl: string;
-  aboutDescription: string;
-  bannerText: string;
-  shopLat?: number;
-  shopLng?: number;
+export type { ShopSettingsData };
+
+export interface MenuProductLink {
+  id: string;
+  name: string;
+  categorySlug?: string;
 }
-
-const defaultSettings: ShopSettingsData = {
-  shopName: 'VANI MILK CENTER, GOPUVANIPALEM',
-  phone: '7995597719',
-  whatsappNumber: '917995597719',
-  address: '659J+CX2 Vani milk, Gopuvanipalem, Andhra Pradesh 521002',
-  openingHours: 'Morning 5:00 AM - Evening 10:00 PM',
-  googleMapsUrl: 'https://www.google.com/maps/search/?api=1&query=659J%2BCX2+Vani+milk%2C+Gopuvanipalem%2C+Andhra+Pradesh+521002',
-  logoUrl: '/images/shop-logo.svg',
-  aboutDescription: 'Welcome to Vani Milk Center, Gopuvanipalem. We deliver 100% pure & natural, hygienically processed milk, curd, ghee, paneer, buttermilk, and lassi for daily families, functions, and bulk catering orders.',
-  bannerText: '100% Pure & Natural Milk Products | Healthy Life Happy Life | Home Delivery: 7995597719',
-  shopLat: 16.4307,
-  shopLng: 81.1167,
-};
 
 const ShopSettingsContext = createContext<{
   settings: ShopSettingsData;
+  menuProducts: MenuProductLink[];
   refreshSettings: () => Promise<void>;
 }>({
-  settings: defaultSettings,
+  settings: DEFAULT_SHOP_SETTINGS,
+  menuProducts: [],
   refreshSettings: async () => {},
 });
 
 export const ShopSettingsProvider: React.FC<{
   initialSettings?: ShopSettingsData;
+  initialMenuProducts?: MenuProductLink[];
   children: React.ReactNode;
-}> = ({ initialSettings, children }) => {
-  const [settings, setSettings] = useState<ShopSettingsData>(initialSettings || defaultSettings);
+}> = ({ initialSettings, initialMenuProducts = [], children }) => {
+  const [settings, setSettings] = useState<ShopSettingsData>(
+    initialSettings ? { ...DEFAULT_SHOP_SETTINGS, ...initialSettings } : DEFAULT_SHOP_SETTINGS
+  );
+  const [menuProducts, setMenuProducts] = useState<MenuProductLink[]>(initialMenuProducts);
 
   useEffect(() => {
     if (initialSettings) {
-      setSettings(initialSettings);
+      setSettings({ ...DEFAULT_SHOP_SETTINGS, ...initialSettings });
     }
   }, [initialSettings]);
+
+  useEffect(() => {
+    if (initialMenuProducts.length > 0) {
+      setMenuProducts(initialMenuProducts);
+    }
+  }, [initialMenuProducts]);
 
   const refreshSettings = async () => {
     try {
       const res = await fetch('/api/settings', {
         cache: 'no-store',
-        headers: { 'Cache-Control': 'no-cache' },
       });
       if (res.ok) {
         const data = await res.json();
         if (data.settings) {
-          setSettings(data.settings);
+          setSettings({ ...DEFAULT_SHOP_SETTINGS, ...data.settings });
         }
       }
     } catch (e) {
@@ -68,8 +60,6 @@ export const ShopSettingsProvider: React.FC<{
   };
 
   useEffect(() => {
-    refreshSettings();
-
     const handleStorage = (e: StorageEvent) => {
       if (e.key === 'vani_shop_settings_timestamp') {
         refreshSettings();
@@ -80,7 +70,7 @@ export const ShopSettingsProvider: React.FC<{
   }, []);
 
   return (
-    <ShopSettingsContext.Provider value={{ settings, refreshSettings }}>
+    <ShopSettingsContext.Provider value={{ settings, menuProducts, refreshSettings }}>
       {children}
     </ShopSettingsContext.Provider>
   );

@@ -1,175 +1,170 @@
 'use client';
 
-import React, { useState } from 'react';
+import React from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
-import { Phone, MessageCircle, MapPin, Clock, ExternalLink, Shield } from 'lucide-react';
+import { Phone, MessageCircle, MapPin, Clock, Navigation, QrCode } from 'lucide-react';
 import { useShopSettings } from '@/context/ShopSettingsContext';
 import { useLanguage } from '@/context/LanguageContext';
 import { generateEnquiryWhatsAppLink } from '@/lib/whatsapp';
-import AdminLoginModal from '@/components/customer/AdminLoginModal';
+import { getLocalizedProductCopy } from '@/lib/translations';
 
 export default function Footer() {
-  const { settings } = useShopSettings();
-  const { t } = useLanguage();
-  const [isAdminModalOpen, setIsAdminModalOpen] = useState(false);
+  const { settings, menuProducts } = useShopSettings();
+  const { language, t } = useLanguage();
   const currentYear = new Date().getFullYear();
   const whatsAppLink = generateEnquiryWhatsAppLink(settings.whatsappNumber);
+  const cleanPhone = settings.phone.replace(/\s+/g, '');
+
+  const directionsUrl =
+    settings.googleMapsUrl ||
+    `https://www.google.com/maps/dir/?api=1&destination=${settings.shopLat},${settings.shopLng}`;
 
   return (
-    <footer className="bg-slate-900 text-slate-300 pt-14 pb-8 border-t border-slate-800">
+    <footer className="bg-[#1F2933] text-slate-200 pt-12 pb-24 md:pb-10 border-t border-slate-800">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-10 pb-12 border-b border-slate-800">
-          {/* Col 1: Brand & Tagline */}
-          <div className="space-y-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8 pb-10 border-b border-slate-700/70">
+          {/* Col 1: Brand */}
+          <div className="space-y-3">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-white p-1 flex items-center justify-center">
+              <div className="w-10 h-10 rounded-xl bg-white p-1 flex items-center justify-center shrink-0">
                 <Image
                   src={settings.logoUrl || '/images/shop-logo.svg'}
-                  alt={settings.shopName}
+                  alt={t('brand.fullName')}
                   width={36}
                   height={36}
                   className="object-contain"
                 />
               </div>
-              <span className="font-bold text-white text-lg leading-tight">
-                {settings.shopName}
+              <span className="font-extrabold text-white text-base leading-tight">
+                {t('brand.fullName')}
               </span>
             </div>
-            <p className="text-sm text-slate-400 leading-relaxed">
-              {t(
-                'footer.tagline',
-                'Fresh, high quality dairy products available for daily needs, family functions, marriages, and catering events.'
-              )}
+            <p className="text-sm text-slate-300 leading-relaxed">
+              {t('brand.tagline')}
             </p>
-            <div className="pt-2">
-              <span className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-slate-800 text-emerald-400 text-xs font-semibold border border-slate-700">
-                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-                {t('nav.openHours', 'Open Daily: 5:00 AM – 10:00 PM')}
-              </span>
+            <div className="inline-flex items-center gap-2 text-xs text-emerald-300 font-semibold">
+              <Clock className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>{settings.openingHours || t('status.hoursShort')}</span>
             </div>
           </div>
 
           {/* Col 2: Quick Links */}
-          <div className="space-y-4">
-            <h4 className="text-white font-bold text-base tracking-wide uppercase text-xs">
-              {t('nav.home', 'Quick Navigation')}
-            </h4>
-            <ul className="space-y-2.5 text-sm">
+          <div className="space-y-3">
+            <h3 className="text-white font-bold text-xs uppercase tracking-wider">
+              {t('footer.links')}
+            </h3>
+            <ul className="space-y-2 text-sm">
               <li>
                 <Link href="/" className="hover:text-white transition-colors">
-                  {t('nav.home', 'Home')}
+                  {t('nav.home')}
                 </Link>
               </li>
               <li>
                 <Link href="/products" className="hover:text-white transition-colors">
-                  {t('nav.products', 'All Products & Prices')}
+                  {t('nav.products')}
                 </Link>
               </li>
               <li>
                 <Link href="/#functions" className="hover:text-white transition-colors">
-                  {t('nav.bulk', 'Marriage & Function Bulk Orders')}
+                  {t('nav.functions')}
+                </Link>
+              </li>
+              <li>
+                <Link href="/#subscription" className="hover:text-white transition-colors">
+                  {t('nav.subscription')}
                 </Link>
               </li>
               <li>
                 <Link href="/about" className="hover:text-white transition-colors">
-                  {t('nav.about', 'About Our Shop')}
+                  {t('nav.about')}
                 </Link>
               </li>
               <li>
-                <Link href="/contact" className="hover:text-white transition-colors">
-                  {t('nav.contact', 'Contact & Location')}
-                </Link>
-              </li>
-              <li>
-                <Link href="/cart" className="hover:text-white transition-colors">
-                  {t('nav.cart', 'Shopping Cart')}
+                <Link href="/qr" className="inline-flex items-center gap-1.5 hover:text-white transition-colors">
+                  <QrCode className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>{t('footer.qrLink')}</span>
                 </Link>
               </li>
             </ul>
           </div>
 
-          {/* Col 3: Dairy Specialities */}
-          <div className="space-y-4">
-            <h4 className="text-white font-bold text-base tracking-wide uppercase text-xs">
-              {t('products.title', 'Our Products')}
-            </h4>
-            <ul className="space-y-2 text-sm text-slate-400">
-              <li>• Pure Farm Whole Milk (250ml, 500ml, 1L)</li>
-              <li>• Fresh Thick Curd (Dahi)</li>
-              <li>• 5 kg, 10 kg &amp; 20 kg Curd Buckets</li>
-              <li>• Refreshing Spiced Buttermilk</li>
-              <li>• Sweet Creamy Malai Lassi</li>
-              <li>• Fresh Homemade Paneer &amp; Desi Ghee</li>
+          {/* Col 3: Real Product Menu from Catalogue */}
+          <div className="space-y-3">
+            <h3 className="text-white font-bold text-xs uppercase tracking-wider">
+              {t('footer.menu')}
+            </h3>
+            <ul className="space-y-2 text-sm text-slate-300">
+              {menuProducts.slice(0, 7).map((prod) => {
+                const localized = getLocalizedProductCopy(
+                  { id: prod.id, name: prod.name, description: '', quality: '' },
+                  language
+                );
+                return (
+                  <li key={prod.id}>
+                    <Link
+                      href={
+                        prod.categorySlug
+                          ? `/products?category=${prod.categorySlug}`
+                          : '/products'
+                      }
+                      className="hover:text-white transition-colors"
+                    >
+                      {localized.name}
+                    </Link>
+                  </li>
+                );
+              })}
             </ul>
           </div>
 
-          {/* Col 4: Shop Address & Location */}
-          <div className="space-y-4">
-            <h4 className="text-white font-bold text-base tracking-wide uppercase text-xs">
-              {t('contact.title', 'Location & Contact')}
-            </h4>
-            <div className="space-y-2.5 text-sm text-slate-400">
+          {/* Col 4: Contact & Directions */}
+          <div className="space-y-3">
+            <h3 className="text-white font-bold text-xs uppercase tracking-wider">
+              {t('footer.contact')}
+            </h3>
+            <div className="space-y-2.5 text-sm text-slate-300">
               <div className="flex items-start gap-2.5">
-                <MapPin className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
-                <span>659J+CX2 Vani milk, Gopuvanipalem, Andhra Pradesh 521002</span>
+                <MapPin className="w-4 h-4 text-emerald-400 shrink-0 mt-1" aria-hidden="true" />
+                <span>{settings.landmark || settings.address}</span>
               </div>
               <div className="flex items-center gap-2.5">
-                <Clock className="w-5 h-5 text-sky-400 shrink-0" />
-                <span>5:00 AM - 10:00 PM (Daily)</span>
-              </div>
-              <div className="flex items-center gap-2.5">
-                <Phone className="w-5 h-5 text-amber-400 shrink-0" />
-                <a href={`tel:${settings.phone.replace(/\s+/g, '')}`} className="hover:text-white font-medium">
+                <Phone className="w-4 h-4 text-sky-400 shrink-0" aria-hidden="true" />
+                <a href={`tel:${cleanPhone}`} className="hover:text-white font-semibold">
                   {settings.phone}
                 </a>
               </div>
               <div className="flex items-center gap-2.5">
-                <MessageCircle className="w-5 h-5 text-emerald-400 shrink-0" />
+                <MessageCircle className="w-4 h-4 text-emerald-400 shrink-0" aria-hidden="true" />
                 <a
                   href={whatsAppLink}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="hover:text-emerald-300 font-medium"
+                  className="hover:text-emerald-300 font-semibold"
                 >
-                  WhatsApp: +{settings.whatsappNumber}
+                  {t('common.whatsapp')}
                 </a>
               </div>
             </div>
 
-            {settings.googleMapsUrl && (
-              <a
-                href={settings.googleMapsUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 text-xs font-semibold text-sky-400 hover:text-sky-300 pt-1"
-              >
-                <span>Get Google Maps Directions</span>
-                <ExternalLink className="w-3.5 h-3.5" />
-              </a>
-            )}
+            <a
+              href={directionsUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 text-xs font-bold text-sky-300 hover:text-white pt-1"
+            >
+              <Navigation className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>{t('map.directionsBtn')}</span>
+            </a>
           </div>
         </div>
 
-        {/* Bottom copyright & admin login link */}
-        <div className="pt-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-500">
-          <p>© {currentYear} {settings.shopName}. {t('footer.rights', 'All Rights Reserved.')}</p>
-          <div className="flex items-center space-x-4">
-            <button
-              onClick={() => setIsAdminModalOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition-colors cursor-pointer border border-slate-700 font-semibold"
-            >
-              <Shield className="w-3.5 h-3.5 text-sky-400" />
-              <span>{t('nav.admin', 'Shop Owner & Admin Login')}</span>
-            </button>
-          </div>
+        <div className="pt-6 text-center sm:text-left text-xs text-slate-400">
+          <p>
+            © {currentYear} {t('footer.rights')}
+          </p>
         </div>
       </div>
-
-      <AdminLoginModal
-        isOpen={isAdminModalOpen}
-        onClose={() => setIsAdminModalOpen(false)}
-      />
     </footer>
   );
 }

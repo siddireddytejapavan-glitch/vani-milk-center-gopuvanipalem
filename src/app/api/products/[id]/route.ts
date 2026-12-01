@@ -2,11 +2,14 @@ import { NextResponse } from 'next/server';
 import { revalidatePath } from 'next/cache';
 import { prisma, isDatabaseConfigured } from '@/lib/db';
 import { getCurrentAdmin } from '@/lib/auth';
-import { DEFAULT_PRODUCTS } from '@/lib/catalog';
+import {
+  DEFAULT_PRODUCTS,
+  sanitizeProductForPublic,
+  type ProductData,
+} from '@/lib/catalog';
 import { alertProductUpdated } from '@/lib/email';
 
 export const dynamic = 'force-dynamic';
-export const revalidate = 0;
 
 export async function GET(
   request: Request,
@@ -14,10 +17,15 @@ export async function GET(
 ) {
   try {
     const { id } = await params;
+    const admin = await getCurrentAdmin();
 
     if (!isDatabaseConfigured()) {
       const fallback = DEFAULT_PRODUCTS.find((p) => p.id === id);
-      if (fallback) return NextResponse.json({ product: fallback });
+      if (fallback) {
+        return NextResponse.json({
+          product: admin ? fallback : sanitizeProductForPublic(fallback),
+        });
+      }
       return NextResponse.json({ error: 'Product not found' }, { status: 404 });
     }
 
@@ -29,11 +37,18 @@ export async function GET(
       },
     });
 
-    if (!product) {
+    if (!product || (!admin && !product.isActive)) {
       return NextResponse.json({ error: 'Product not found' }, { status: 404 });
     }
 
-    return NextResponse.json({ product });
+    const res = NextResponse.json({
+      product: admin ? product : sanitizeProductForPublic(product as unknown as ProductData),
+    });
+    res.headers.set(
+      'Cache-Control',
+      admin ? 'no-store' : 'public, s-maxage=60, stale-while-revalidate=300'
+    );
+    return res;
   } catch (error) {
     if (process.env.NODE_ENV !== 'production') {
       console.error('Error fetching product:', error);

@@ -10,7 +10,8 @@ export interface CartItem {
   unitPrice: number;
   quantity: number;
   imageUrl: string;
-  stockQuantity: number;
+  inStock?: boolean;
+  stockQuantity?: number;
   categoryName?: string;
 }
 
@@ -29,17 +30,15 @@ interface CartContextType {
 const CartContext = createContext<CartContextType | undefined>(undefined);
 
 const CART_STORAGE_KEY = 'vani_milk_center_cart_v1';
-const LEGACY_CART_STORAGE_KEY = 'sri_krishna_dairy_cart_v1';
 
 export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [items, setItems] = useState<CartItem[]>([]);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [isInitialized, setIsInitialized] = useState(false);
 
-  // Load from localStorage on mount
   useEffect(() => {
     try {
-      const saved = localStorage.getItem(CART_STORAGE_KEY) || localStorage.getItem(LEGACY_CART_STORAGE_KEY);
+      const saved = localStorage.getItem(CART_STORAGE_KEY);
       if (saved) {
         setItems(JSON.parse(saved));
       }
@@ -50,7 +49,6 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, []);
 
-  // Save to localStorage on change
   useEffect(() => {
     if (!isInitialized) return;
     try {
@@ -61,19 +59,17 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [items, isInitialized]);
 
   const addItem = (newItem: CartItem) => {
+    if (newItem.unitPrice <= 0) return;
     setItems((prev) => {
       const index = prev.findIndex((i) => i.variantId === newItem.variantId);
       if (index > -1) {
         const updated = [...prev];
-        const newQty = updated[index].quantity + newItem.quantity;
-        // Cap at stockQuantity if stock is defined
-        updated[index].quantity = Math.min(newQty, newItem.stockQuantity || 999);
+        const maxQty = newItem.stockQuantity || 50;
+        updated[index].quantity = Math.min(updated[index].quantity + newItem.quantity, maxQty);
         return updated;
-      } else {
-        return [...prev, newItem];
       }
+      return [...prev, newItem];
     });
-    // Automatically open drawer to confirm addition
     setIsDrawerOpen(true);
   };
 
@@ -85,8 +81,8 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setItems((prev) =>
       prev.map((item) => {
         if (item.variantId === variantId) {
-          const validQty = Math.min(quantity, item.stockQuantity || 999);
-          return { ...item, quantity: validQty };
+          const maxQty = item.stockQuantity || 50;
+          return { ...item, quantity: Math.min(quantity, maxQty) };
         }
         return item;
       })

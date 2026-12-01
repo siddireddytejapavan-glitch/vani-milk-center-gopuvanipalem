@@ -2,11 +2,14 @@ import { NextResponse } from 'next/server';
 import { revalidatePath } from 'next/cache';
 import { prisma, isDatabaseConfigured } from '@/lib/db';
 import { getCurrentAdmin } from '@/lib/auth';
-import { getAllProductsAndCategories } from '@/lib/catalog';
+import {
+  getAllProductsAndCategories,
+  sanitizeProductForPublic,
+  type ProductData,
+} from '@/lib/catalog';
 import { alertProductUpdated } from '@/lib/email';
 
 export const dynamic = 'force-dynamic';
-export const revalidate = 0;
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
@@ -14,7 +17,6 @@ export async function GET(request: Request) {
   const search = searchParams.get('search') || undefined;
   const isAdmin = searchParams.get('admin') === 'true';
 
-  // If requesting admin view, verify session
   if (isAdmin) {
     const admin = await getCurrentAdmin();
     if (!admin) {
@@ -22,13 +24,22 @@ export async function GET(request: Request) {
     }
   }
 
+  const cacheHeader = isAdmin
+    ? 'no-store, no-cache, must-revalidate'
+    : 'public, s-maxage=60, stale-while-revalidate=300';
+
   if (!isDatabaseConfigured()) {
     const fallback = await getAllProductsAndCategories(categorySlug, search);
-    return NextResponse.json({ products: fallback.products, categories: fallback.categories });
+    const res = NextResponse.json({
+      products: fallback.products,
+      categories: fallback.categories,
+    });
+    res.headers.set('Cache-Control', cacheHeader);
+    return res;
   }
 
   try {
-    const whereClause: any = {};
+    const whereClause: Record<string, unknown> = {};
     if (!isAdmin) {
       whereClause.isActive = true;
     }
@@ -63,16 +74,23 @@ export async function GET(request: Request) {
       }),
     ]);
 
-    const res = NextResponse.json({ products, categories });
-    res.headers.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    const payloadProducts = isAdmin
+      ? products
+      : (products as unknown as ProductData[]).map(sanitizeProductForPublic);
+
+    const res = NextResponse.json({ products: payloadProducts, categories });
+    res.headers.set('Cache-Control', cacheHeader);
     return res;
   } catch (error) {
     if (process.env.NODE_ENV !== 'production') {
-      console.warn('Failed to fetch products from DB, returning resilient defaults:', (error as any)?.message || error);
+      console.warn('Failed to fetch products from DB, returning defaults:', (error as Error)?.message || error);
     }
     const fallback = await getAllProductsAndCategories(categorySlug, search);
-    const res = NextResponse.json({ products: fallback.products, categories: fallback.categories });
-    res.headers.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    const res = NextResponse.json({
+      products: fallback.products,
+      categories: fallback.categories,
+    });
+    res.headers.set('Cache-Control', cacheHeader);
     return res;
   }
 }

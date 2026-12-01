@@ -3,29 +3,25 @@
 import React from 'react';
 import { MessageCircle } from 'lucide-react';
 import { useShopSettings } from '@/context/ShopSettingsContext';
+import { useLanguage } from '@/context/LanguageContext';
 import { generateEnquiryWhatsAppLink } from '@/lib/whatsapp';
 
 export default function FloatingWhatsApp() {
   const { settings } = useShopSettings();
+  const { t } = useLanguage();
   const whatsAppLink = generateEnquiryWhatsAppLink(settings.whatsappNumber);
 
   return (
-    <div className="fixed bottom-6 right-6 z-50 flex items-center group">
-      {/* Speech bubble label visible on hover & pulse */}
-      <span className="hidden sm:inline-block mr-3 px-3 py-1.5 bg-white text-slate-800 text-xs font-bold rounded-lg shadow-lg border border-slate-100 group-hover:scale-105 transition-all">
-        Chat / Order on WhatsApp
-      </span>
-
+    <div className="hidden md:flex fixed bottom-6 right-6 z-40 items-center group">
       <a
         href={whatsAppLink}
         target="_blank"
         rel="noopener noreferrer"
-        aria-label="Order on WhatsApp"
-        className="relative flex items-center justify-center w-14 h-14 bg-emerald-500 hover:bg-emerald-600 text-white rounded-full shadow-xl hover:shadow-2xl transition-all duration-300 hover:scale-110 active:scale-95 focus:outline-none focus:ring-4 focus:ring-emerald-300"
+        aria-label={t('hero.whatsappBtn')}
+        className="flex items-center gap-2 px-4 py-3 bg-[#2E9E5B] hover:bg-[#237D47] text-white rounded-full shadow-lg hover:shadow-xl transition-all font-bold text-sm"
       >
-        {/* Pulse effect ring */}
-        <span className="absolute -inset-1 rounded-full bg-emerald-400 opacity-40 animate-ping"></span>
-        <MessageCircle className="w-8 h-8 fill-white relative z-10" />
+        <MessageCircle className="w-5 h-5 fill-white" aria-hidden="true" />
+        <span>{t('common.whatsapp')}</span>
       </a>
     </div>
   );

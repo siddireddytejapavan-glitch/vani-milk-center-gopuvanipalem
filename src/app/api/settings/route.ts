@@ -7,12 +7,13 @@ import { DEFAULT_SHOP_SETTINGS } from '@/lib/catalog';
 import { alertShopSettingsUpdated } from '@/lib/email';
 
 export const dynamic = 'force-dynamic';
-export const revalidate = 0;
 
 export async function GET() {
+  const cacheHeader = 'public, s-maxage=60, stale-while-revalidate=300';
+
   if (!isDatabaseConfigured()) {
     const res = NextResponse.json({ settings: DEFAULT_SHOP_SETTINGS });
-    res.headers.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.headers.set('Cache-Control', cacheHeader);
     return res;
   }
 
@@ -25,30 +26,32 @@ export async function GET() {
       settings = await prisma.shopSettings.create({
         data: {
           id: 'default-settings',
-          shopName: 'VANI MILK CENTER, GOPUVANIPALEM',
-          phone: '7995597719',
-          whatsappNumber: '917995597719',
-          address: '659J+CX2 Vani milk, Gopuvanipalem, Andhra Pradesh 521002',
-          openingHours: 'Morning 5:00 AM - Evening 10:00 PM',
-          googleMapsUrl: 'https://www.google.com/maps/search/?api=1&query=659J%2BCX2+Vani+milk%2C+Gopuvanipalem%2C+Andhra+Pradesh+521002',
-          logoUrl: '/images/shop-logo.svg',
-          aboutDescription: 'Welcome to Vani Milk Center, Gopuvanipalem. We provide 100% pure & natural, hygienically processed milk, curd, ghee, paneer, buttermilk, and lassi for daily families, functions, and bulk catering orders.',
-          bannerText: '100% Pure & Natural Milk Products | Healthy Life Happy Life | Home Delivery: 7995597719',
-          shopLat: 16.4307,
-          shopLng: 81.1167,
+          shopName: DEFAULT_SHOP_SETTINGS.shopName,
+          phone: DEFAULT_SHOP_SETTINGS.phone,
+          whatsappNumber: DEFAULT_SHOP_SETTINGS.whatsappNumber,
+          address: DEFAULT_SHOP_SETTINGS.address,
+          openingHours: DEFAULT_SHOP_SETTINGS.openingHours,
+          googleMapsUrl: DEFAULT_SHOP_SETTINGS.googleMapsUrl,
+          logoUrl: DEFAULT_SHOP_SETTINGS.logoUrl,
+          aboutDescription: DEFAULT_SHOP_SETTINGS.aboutDescription,
+          bannerText: DEFAULT_SHOP_SETTINGS.bannerText,
+          shopLat: DEFAULT_SHOP_SETTINGS.shopLat,
+          shopLng: DEFAULT_SHOP_SETTINGS.shopLng,
         },
       });
     }
 
-    const response = NextResponse.json({ settings });
-    response.headers.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    const response = NextResponse.json({
+      settings: { ...DEFAULT_SHOP_SETTINGS, ...settings },
+    });
+    response.headers.set('Cache-Control', cacheHeader);
     return response;
   } catch (error) {
     if (process.env.NODE_ENV !== 'production') {
-      console.warn('Database error in /api/settings, returning default settings:', (error as any)?.message || error);
+      console.warn('Database error in /api/settings, returning default settings:', (error as Error)?.message || error);
     }
     const res = NextResponse.json({ settings: DEFAULT_SHOP_SETTINGS });
-    res.headers.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.headers.set('Cache-Control', cacheHeader);
     return res;
   }
 }

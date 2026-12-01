@@ -17,6 +17,16 @@ export interface VariantData {
   isAvailable: boolean;
 }
 
+export interface PublicVariantData {
+  id: string;
+  productId: string;
+  packSize: string;
+  unit: string;
+  price: number;
+  isAvailable: boolean;
+  inStock: boolean;
+}
+
 export interface ProductData {
   id: string;
   name: string;
@@ -30,37 +40,72 @@ export interface ProductData {
   variants: VariantData[];
 }
 
+export interface PublicProductData {
+  id: string;
+  name: string;
+  categoryId: string;
+  category?: CategoryData;
+  description: string;
+  quality: string;
+  imageUrl: string;
+  isActive: boolean;
+  isFeatured: boolean;
+  variants: PublicVariantData[];
+}
+
 export interface ShopSettingsData {
   id: string;
   shopName: string;
   phone: string;
   whatsappNumber: string;
   address: string;
+  landmark: string;
   openingHours: string;
+  openHour: number;
+  closeHour: number;
   googleMapsUrl: string;
+  googleReviewUrl: string;
   logoUrl: string;
   aboutDescription: string;
   bannerText: string;
-  shopLat?: number;
-  shopLng?: number;
+  todayMilkPrice: number;
+  todayCurdPrice: number;
+  shopLat: number;
+  shopLng: number;
+  freeDeliveryKm: number;
+  perKmRate: number;
+  minDeliveryCharge: number;
+  maxDeliveryKm: number;
+  repeatFreeZoneCharge: number;
 }
 
 export const DEFAULT_SHOP_SETTINGS: ShopSettingsData = {
   id: 'default-settings',
-  shopName: 'VANI MILK CENTER, GOPUVANIPALEM',
+  shopName: 'Vani Milk Center, Gopuvanipalem',
   phone: '7995597719',
   whatsappNumber: '917995597719',
-  address: '659J+CX2 Vani milk, Gopuvanipalem, Andhra Pradesh 521002',
-  openingHours: 'Morning 5:00 AM - Evening 10:00 PM',
+  address: 'Main Road, Gopuvanipalem, Andhra Pradesh 521002 (Plus Code: 659J+CX2)',
+  landmark: 'Main Road, Near Village Center, Gopuvanipalem',
+  openingHours: '5:00 AM – 10:00 PM',
+  openHour: 5,
+  closeHour: 22,
   googleMapsUrl:
+    'https://www.google.com/maps/search/?api=1&query=659J%2BCX2+Vani+milk%2C+Gopuvanipalem%2C+Andhra+Pradesh+521002',
+  googleReviewUrl:
     'https://www.google.com/maps/search/?api=1&query=659J%2BCX2+Vani+milk%2C+Gopuvanipalem%2C+Andhra+Pradesh+521002',
   logoUrl: '/images/shop-logo.svg',
   aboutDescription:
-    'Welcome to Vani Milk Center, Gopuvanipalem (659J+CX2). We provide 100% pure & natural, hygienically processed milk, curd, ghee, paneer, buttermilk, and lassi for daily families, functions, and bulk catering orders.',
-  bannerText:
-    '100% Pure & Natural Milk Products | Healthy Life Happy Life | Home Delivery: 7995597719',
+    'Family-run dairy in Gopuvanipalem serving pure cow and buffalo milk, thick set curd, and function curd buckets every day.',
+  bannerText: 'Fresh milk and curd, every day',
+  todayMilkPrice: 70,
+  todayCurdPrice: 70,
   shopLat: 16.4307,
   shopLng: 81.1167,
+  freeDeliveryKm: 1,
+  perKmRate: 8,
+  minDeliveryCharge: 10,
+  maxDeliveryKm: 10,
+  repeatFreeZoneCharge: 0,
 };
 
 export const DEFAULT_CATEGORIES: CategoryData[] = [
@@ -68,7 +113,7 @@ export const DEFAULT_CATEGORIES: CategoryData[] = [
   { id: 'cat-curd', name: 'Curd', slug: 'curd', displayOrder: 2 },
   { id: 'cat-buttermilk', name: 'Buttermilk', slug: 'buttermilk', displayOrder: 3 },
   { id: 'cat-lassi', name: 'Lassi', slug: 'lassi', displayOrder: 4 },
-  { id: 'cat-other', name: 'Ghee & Extras', slug: 'other', displayOrder: 5 },
+  { id: 'cat-other', name: 'Ghee & More', slug: 'other', displayOrder: 5 },
 ];
 
 export const DEFAULT_PRODUCTS: ProductData[] = [
@@ -77,46 +122,56 @@ export const DEFAULT_PRODUCTS: ProductData[] = [
     name: 'Fresh Farm Milk',
     categoryId: 'cat-milk',
     category: DEFAULT_CATEGORIES[0],
-    description:
-      '100% pure, wholesome cow and buffalo milk collected fresh twice daily. Natural taste and maximum cream content.',
-    quality: 'Fresh Farm Quality Milk',
+    description: '100% pure cow and buffalo milk collected fresh twice daily.',
+    quality: 'Fresh Daily',
     imageUrl: '/images/products/fresh-milk.jpg',
     isActive: true,
     isFeatured: true,
     variants: [
-      { id: 'var-milk-250', productId: 'prod-milk', packSize: '250 ml', unit: 'packet', price: 16, stockQuantity: 100, isAvailable: true },
-      { id: 'var-milk-500', productId: 'prod-milk', packSize: '500 ml', unit: 'packet', price: 32, stockQuantity: 150, isAvailable: true },
-      { id: 'var-milk-1l', productId: 'prod-milk', packSize: '1 Litre', unit: 'packet', price: 62, stockQuantity: 120, isAvailable: true },
+      { id: 'var-milk-250', productId: 'prod-milk', packSize: '250 ml', unit: 'packet', price: 18, stockQuantity: 100, isAvailable: true },
+      { id: 'var-milk-500', productId: 'prod-milk', packSize: '500 ml', unit: 'packet', price: 35, stockQuantity: 150, isAvailable: true },
+      { id: 'var-milk-1l', productId: 'prod-milk', packSize: '1 Litre', unit: 'packet', price: 70, stockQuantity: 120, isAvailable: true },
     ],
   },
   {
     id: 'prod-curd',
-    name: 'Traditional Thick Curd (Dahi)',
+    name: 'Traditional Thick Curd',
     categoryId: 'cat-curd',
     category: DEFAULT_CATEGORIES[1],
-    description:
-      'Rich, thick, naturally cultured curd prepared freshly every day. Ideal for daily lunch, family feasts, and large marriage ceremonies.',
-    quality: 'Thick, Naturally Set Curd',
+    description: 'Rich, thick, naturally set curd prepared fresh every day.',
+    quality: 'Thick Set',
     imageUrl: '/images/products/fresh-curd.jpg',
     isActive: true,
     isFeatured: true,
     variants: [
-      { id: 'var-curd-250', productId: 'prod-curd', packSize: '250 ml', unit: 'cup', price: 25, stockQuantity: 80, isAvailable: true },
-      { id: 'var-curd-500', productId: 'prod-curd', packSize: '500 ml', unit: 'packet', price: 48, stockQuantity: 100, isAvailable: true },
-      { id: 'var-curd-1l', productId: 'prod-curd', packSize: '1 Litre', unit: 'packet', price: 95, stockQuantity: 60, isAvailable: true },
-      { id: 'var-curd-5kg', productId: 'prod-curd', packSize: '5 kg bucket', unit: 'bucket', price: 350, stockQuantity: 30, isAvailable: true },
-      { id: 'var-curd-10kg', productId: 'prod-curd', packSize: '10 kg bucket', unit: 'bucket', price: 500, stockQuantity: 25, isAvailable: true },
-      { id: 'var-curd-20kg', productId: 'prod-curd', packSize: '20 kg bucket', unit: 'bucket', price: 980, stockQuantity: 15, isAvailable: true },
+      { id: 'var-curd-250', productId: 'prod-curd', packSize: '250 ml', unit: 'cup', price: 20, stockQuantity: 80, isAvailable: true },
+      { id: 'var-curd-500', productId: 'prod-curd', packSize: '500 ml', unit: 'packet', price: 35, stockQuantity: 100, isAvailable: true },
+      { id: 'var-curd-1kg', productId: 'prod-curd', packSize: '1 kg', unit: 'packet', price: 70, stockQuantity: 60, isAvailable: true },
+    ],
+  },
+  {
+    id: 'prod-curd-bucket',
+    name: 'Curd Buckets (Functions)',
+    categoryId: 'cat-curd',
+    category: DEFAULT_CATEGORIES[1],
+    description: 'Thick curd in sturdy food-grade buckets for weddings, ceremonies, and catering.',
+    quality: 'Function Pack',
+    imageUrl: '/images/products/curd-bucket.jpg',
+    isActive: true,
+    isFeatured: true,
+    variants: [
+      { id: 'var-cb-5kg', productId: 'prod-curd-bucket', packSize: '5 kg bucket', unit: 'bucket', price: 350, stockQuantity: 30, isAvailable: true },
+      { id: 'var-cb-10kg', productId: 'prod-curd-bucket', packSize: '10 kg bucket', unit: 'bucket', price: 700, stockQuantity: 25, isAvailable: true },
+      { id: 'var-cb-20kg', productId: 'prod-curd-bucket', packSize: '20 kg bucket', unit: 'bucket', price: 1380, stockQuantity: 15, isAvailable: true },
     ],
   },
   {
     id: 'prod-buttermilk',
-    name: 'Spiced Fresh Buttermilk (Chaas)',
+    name: 'Spiced Buttermilk',
     categoryId: 'cat-buttermilk',
     category: DEFAULT_CATEGORIES[2],
-    description:
-      'Traditional churned buttermilk infused with roasted cumin, fresh ginger, and green chillies. Light, digestive, and refreshing.',
-    quality: 'Naturally Churned Fresh Buttermilk',
+    description: 'Freshly churned buttermilk with roasted cumin, ginger, and green chilli.',
+    quality: 'Freshly Churned',
     imageUrl: '/images/products/buttermilk.jpg',
     isActive: true,
     isFeatured: true,
@@ -128,12 +183,11 @@ export const DEFAULT_PRODUCTS: ProductData[] = [
   },
   {
     id: 'prod-lassi',
-    name: 'Sweet Creamy Lassi',
+    name: 'Sweet Malai Lassi',
     categoryId: 'cat-lassi',
     category: DEFAULT_CATEGORIES[3],
-    description:
-      'Thick, sweet, creamy Punjabi style lassi topped with malai and cardamom aroma. Delicious anytime treat.',
-    quality: 'Rich Malai Lassi',
+    description: 'Thick, creamy sweet lassi topped with fresh malai and cardamom.',
+    quality: 'Creamy Malai',
     imageUrl: '/images/products/lassi.jpg',
     isActive: true,
     isFeatured: true,
@@ -145,12 +199,11 @@ export const DEFAULT_PRODUCTS: ProductData[] = [
   },
   {
     id: 'prod-paneer',
-    name: 'Fresh Homemade Malai Paneer',
+    name: 'Fresh Malai Paneer',
     categoryId: 'cat-other',
     category: DEFAULT_CATEGORIES[4],
-    description:
-      'Tender, ultra-soft paneer crafted daily from whole buffalo milk. High protein and melts in the mouth.',
-    quality: '100% Pure Malai Paneer',
+    description: 'Soft paneer crafted daily from whole buffalo milk.',
+    quality: 'Pure Paneer',
     imageUrl: '/images/products/fresh-paneer.jpg',
     isActive: true,
     isFeatured: false,
@@ -165,9 +218,8 @@ export const DEFAULT_PRODUCTS: ProductData[] = [
     name: 'Pure Desi Cow Ghee',
     categoryId: 'cat-other',
     category: DEFAULT_CATEGORIES[4],
-    description:
-      'Golden granular desi ghee prepared using traditional bilona method. Rich aroma, wholesome taste and high medicinal qualities.',
-    quality: 'Pure Traditional Desi Ghee',
+    description: 'Aromatic granular ghee prepared in traditional style.',
+    quality: 'Pure Bilona',
     imageUrl: '/images/products/desi-ghee.jpg',
     isActive: true,
     isFeatured: false,
@@ -182,9 +234,8 @@ export const DEFAULT_PRODUCTS: ProductData[] = [
     name: 'Ajay Chapatis',
     categoryId: 'cat-other',
     category: DEFAULT_CATEGORIES[4],
-    description:
-      'Ready to eat delicious home-made soft & tasty chapatis. Just heat and eat. 100% vegetarian, no artificial colours or preservatives.',
-    quality: '100% Veg, Home Made',
+    description: 'Soft ready-to-heat home-style chapatis with no preservatives.',
+    quality: 'Ready to Heat',
     imageUrl: '/images/products/ajay-chapatis.jpg',
     isActive: true,
     isFeatured: true,
@@ -195,12 +246,11 @@ export const DEFAULT_PRODUCTS: ProductData[] = [
   },
   {
     id: 'prod-sweet-bun',
-    name: "Nanda's Premium Fruit Sweet Bun",
+    name: "Nanda's Fruit Sweet Bun",
     categoryId: 'cat-other',
     category: DEFAULT_CATEGORIES[4],
-    description:
-      'Fresh and soft bakery sweet buns generously loaded with tutti-frutti pieces. Delicious accompaniment with hot milk, coffee, or tea.',
-    quality: 'Fresh Bakery Quality',
+    description: 'Soft bakery sweet buns with tutti-frutti, great with milk or tea.',
+    quality: 'Fresh Bakery',
     imageUrl: '/images/products/fruit-sweet-bun.jpg',
     isActive: true,
     isFeatured: true,
@@ -208,24 +258,31 @@ export const DEFAULT_PRODUCTS: ProductData[] = [
       { id: 'var-bun-6', productId: 'prod-sweet-bun', packSize: '6 Pieces Pack', unit: 'box', price: 50, stockQuantity: 40, isAvailable: true },
     ],
   },
-  {
-    id: 'prod-curd-bucket',
-    name: 'Curd Buckets (Functions & Marriages)',
-    categoryId: 'cat-curd',
-    category: DEFAULT_CATEGORIES[1],
-    description:
-      'Rich, thick, authentic curd packed in sturdy food-grade buckets for weddings, poojas, ceremonies, and catering.',
-    quality: 'Function Grade Thick Curd',
-    imageUrl: '/images/products/curd-bucket.jpg',
-    isActive: true,
-    isFeatured: true,
-    variants: [
-      { id: 'var-cb-5kg', productId: 'prod-curd-bucket', packSize: '5 kg bucket', unit: 'bucket', price: 350, stockQuantity: 30, isAvailable: true },
-      { id: 'var-cb-10kg', productId: 'prod-curd-bucket', packSize: '10 kg bucket', unit: 'bucket', price: 500, stockQuantity: 25, isAvailable: true },
-      { id: 'var-cb-20kg', productId: 'prod-curd-bucket', packSize: '20 kg bucket', unit: 'bucket', price: 980, stockQuantity: 15, isAvailable: true },
-    ],
-  },
 ];
+
+/** Strip internal stock quantities before passing products to public client components or APIs. */
+export function sanitizeProductForPublic(product: ProductData): PublicProductData {
+  return {
+    id: product.id,
+    name: product.name,
+    categoryId: product.categoryId,
+    category: product.category,
+    description: product.description,
+    quality: product.quality,
+    imageUrl: product.imageUrl,
+    isActive: product.isActive,
+    isFeatured: product.isFeatured,
+    variants: (product.variants || []).map((v) => ({
+      id: v.id,
+      productId: v.productId,
+      packSize: v.packSize,
+      unit: v.unit,
+      price: v.price,
+      isAvailable: v.isAvailable,
+      inStock: Boolean(v.isAvailable && v.stockQuantity > 0),
+    })),
+  };
+}
 
 export async function getShopSettings(): Promise<ShopSettingsData> {
   if (!isDatabaseConfigured()) {
@@ -236,24 +293,28 @@ export async function getShopSettings(): Promise<ShopSettingsData> {
       where: { id: 'default-settings' },
     });
     if (settings) {
-      return settings as ShopSettingsData;
+      return {
+        ...DEFAULT_SHOP_SETTINGS,
+        ...(settings as Partial<ShopSettingsData>),
+      };
     }
   } catch (error) {
     if (process.env.NODE_ENV !== 'production') {
-      console.warn('Database query for shop settings failed, using defaults:', (error as any)?.message || error);
+      console.warn('Database query for shop settings failed, using defaults:', (error as Error)?.message || error);
     }
   }
   return DEFAULT_SHOP_SETTINGS;
 }
 
 export async function getFeaturedProductsAndCategories(): Promise<{
-  products: ProductData[];
+  products: PublicProductData[];
   categories: CategoryData[];
 }> {
   if (!isDatabaseConfigured()) {
-    const featured = DEFAULT_PRODUCTS.filter((p) => p.isFeatured);
+    const featured = DEFAULT_PRODUCTS.filter((p) => p.isActive && p.isFeatured);
+    const list = featured.length > 0 ? featured : DEFAULT_PRODUCTS;
     return {
-      products: featured.length > 0 ? featured : DEFAULT_PRODUCTS,
+      products: list.map(sanitizeProductForPublic),
       categories: DEFAULT_CATEGORIES,
     };
   }
@@ -275,26 +336,29 @@ export async function getFeaturedProductsAndCategories(): Promise<{
       }),
     ]);
 
+    const activeCategoryIds = new Set(dbProducts.map((p) => p.categoryId));
+    const filteredCategories = (dbCategories as CategoryData[]).filter((c) => activeCategoryIds.has(c.id));
+
     return {
-      products: dbProducts as unknown as ProductData[],
-      categories: dbCategories && dbCategories.length > 0 ? (dbCategories as CategoryData[]) : DEFAULT_CATEGORIES,
+      products: (dbProducts as unknown as ProductData[]).map(sanitizeProductForPublic),
+      categories: filteredCategories.length > 0 ? filteredCategories : DEFAULT_CATEGORIES,
     };
   } catch (error) {
     if (process.env.NODE_ENV !== 'production') {
-      console.warn('Database query for featured products failed, using defaults:', (error as any)?.message || error);
+      console.warn('Database query for featured products failed, using defaults:', (error as Error)?.message || error);
     }
   }
 
-  // Graceful fallback: return top featured defaults only if DB is empty or unreachable
-  const featured = DEFAULT_PRODUCTS.filter((p) => p.isFeatured);
+  const featured = DEFAULT_PRODUCTS.filter((p) => p.isActive && p.isFeatured);
+  const list = featured.length > 0 ? featured : DEFAULT_PRODUCTS;
   return {
-    products: featured.length > 0 ? featured : DEFAULT_PRODUCTS,
+    products: list.map(sanitizeProductForPublic),
     categories: DEFAULT_CATEGORIES,
   };
 }
 
 function getFilteredFallbackProducts(categorySlug?: string, search?: string) {
-  let filtered = [...DEFAULT_PRODUCTS];
+  let filtered = DEFAULT_PRODUCTS.filter((p) => p.isActive);
 
   if (categorySlug && categorySlug !== 'all') {
     filtered = filtered.filter((p) => p.category?.slug === categorySlug);
@@ -312,7 +376,7 @@ function getFilteredFallbackProducts(categorySlug?: string, search?: string) {
   }
 
   return {
-    products: filtered,
+    products: filtered.map(sanitizeProductForPublic),
     categories: DEFAULT_CATEGORIES,
   };
 }
@@ -321,7 +385,7 @@ export async function getAllProductsAndCategories(
   categorySlug?: string,
   search?: string
 ): Promise<{
-  products: ProductData[];
+  products: PublicProductData[];
   categories: CategoryData[];
 }> {
   if (!isDatabaseConfigured()) {
@@ -329,7 +393,7 @@ export async function getAllProductsAndCategories(
   }
 
   try {
-    const whereClause: any = { isActive: true };
+    const whereClause: Record<string, unknown> = { isActive: true };
 
     if (categorySlug && categorySlug !== 'all') {
       whereClause.category = { slug: categorySlug };
@@ -338,10 +402,10 @@ export async function getAllProductsAndCategories(
     if (search && search.trim()) {
       const query = search.trim();
       whereClause.OR = [
-        { name: { contains: query } },
-        { description: { contains: query } },
-        { quality: { contains: query } },
-        { variants: { some: { packSize: { contains: query } } } },
+        { name: { contains: query, mode: 'insensitive' } },
+        { description: { contains: query, mode: 'insensitive' } },
+        { quality: { contains: query, mode: 'insensitive' } },
+        { variants: { some: { packSize: { contains: query, mode: 'insensitive' } } } },
       ];
     }
 
@@ -362,25 +426,24 @@ export async function getAllProductsAndCategories(
     ]);
 
     return {
-      products: dbProducts as unknown as ProductData[],
+      products: (dbProducts as unknown as ProductData[]).map(sanitizeProductForPublic),
       categories: dbCategories && dbCategories.length > 0 ? (dbCategories as CategoryData[]) : DEFAULT_CATEGORIES,
     };
   } catch (error) {
     if (process.env.NODE_ENV !== 'production') {
-      console.warn('Database query for all products failed, using defaults:', (error as any)?.message || error);
+      console.warn('Database query for all products failed, using defaults:', (error as Error)?.message || error);
     }
   }
 
   return getFilteredFallbackProducts(categorySlug, search);
 }
 
-// Admin-only: Returns ALL products (including inactive) for admin management panel
+// Admin-only: Returns ALL products (including inactive & exact stockQuantity)
 export async function getAllProductsAndCategoriesForAdmin(): Promise<{
   products: ProductData[];
   categories: CategoryData[];
 }> {
   if (!isDatabaseConfigured()) {
-    // Return all DEFAULT_PRODUCTS for admin (no active filter)
     return {
       products: DEFAULT_PRODUCTS,
       categories: DEFAULT_CATEGORIES,
@@ -409,7 +472,7 @@ export async function getAllProductsAndCategoriesForAdmin(): Promise<{
     };
   } catch (error) {
     if (process.env.NODE_ENV !== 'production') {
-      console.warn('Database query for admin products failed, using defaults:', (error as any)?.message || error);
+      console.warn('Database query for admin products failed, using defaults:', (error as Error)?.message || error);
     }
   }
 
