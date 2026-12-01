@@ -76,13 +76,24 @@ export async function PUT(request: Request) {
       phone,
       whatsappNumber,
       address,
+      landmark,
       openingHours,
+      openHour,
+      closeHour,
       googleMapsUrl,
+      googleReviewUrl,
       logoUrl,
       aboutDescription,
       bannerText,
+      todayMilkPrice,
+      todayCurdPrice,
       shopLat,
       shopLng,
+      freeDeliveryKm,
+      perKmRate,
+      minDeliveryCharge,
+      maxDeliveryKm,
+      repeatFreeZoneCharge,
     } = body;
 
     if (!shopName || !phone || !whatsappNumber) {
@@ -93,47 +104,72 @@ export async function PUT(request: Request) {
     }
 
     const cleanedWhatsApp = cleanWhatsAppNumber(whatsappNumber || '');
+    const numOrUndefined = (val: unknown) =>
+      typeof val === 'number' && Number.isFinite(val) ? val : undefined;
+    const intOrUndefined = (val: unknown) =>
+      typeof val === 'number' && Number.isInteger(val) ? val : undefined;
+
+    const payload = {
+      shopName: String(shopName).trim() || DEFAULT_SHOP_SETTINGS.shopName,
+      phone: String(phone).trim() || DEFAULT_SHOP_SETTINGS.phone,
+      whatsappNumber: cleanedWhatsApp || DEFAULT_SHOP_SETTINGS.whatsappNumber,
+      address: String(address || '').trim() || DEFAULT_SHOP_SETTINGS.address,
+      landmark: String(landmark || '').trim() || DEFAULT_SHOP_SETTINGS.landmark,
+      openingHours:
+        String(openingHours || '').trim() || DEFAULT_SHOP_SETTINGS.openingHours,
+      openHour: intOrUndefined(openHour) ?? DEFAULT_SHOP_SETTINGS.openHour,
+      closeHour: intOrUndefined(closeHour) ?? DEFAULT_SHOP_SETTINGS.closeHour,
+      googleMapsUrl:
+        String(googleMapsUrl || '').trim() || DEFAULT_SHOP_SETTINGS.googleMapsUrl,
+      googleReviewUrl:
+        String(googleReviewUrl || '').trim() || DEFAULT_SHOP_SETTINGS.googleReviewUrl,
+      logoUrl: String(logoUrl || '').trim() || DEFAULT_SHOP_SETTINGS.logoUrl,
+      aboutDescription:
+        String(aboutDescription || '').trim() ||
+        DEFAULT_SHOP_SETTINGS.aboutDescription,
+      bannerText:
+        String(bannerText || '').trim() || DEFAULT_SHOP_SETTINGS.bannerText,
+      todayMilkPrice:
+        numOrUndefined(todayMilkPrice) ?? DEFAULT_SHOP_SETTINGS.todayMilkPrice,
+      todayCurdPrice:
+        numOrUndefined(todayCurdPrice) ?? DEFAULT_SHOP_SETTINGS.todayCurdPrice,
+      shopLat: numOrUndefined(shopLat) ?? DEFAULT_SHOP_SETTINGS.shopLat,
+      shopLng: numOrUndefined(shopLng) ?? DEFAULT_SHOP_SETTINGS.shopLng,
+      freeDeliveryKm:
+        numOrUndefined(freeDeliveryKm) ?? DEFAULT_SHOP_SETTINGS.freeDeliveryKm,
+      perKmRate: numOrUndefined(perKmRate) ?? DEFAULT_SHOP_SETTINGS.perKmRate,
+      minDeliveryCharge:
+        numOrUndefined(minDeliveryCharge) ??
+        DEFAULT_SHOP_SETTINGS.minDeliveryCharge,
+      maxDeliveryKm:
+        numOrUndefined(maxDeliveryKm) ?? DEFAULT_SHOP_SETTINGS.maxDeliveryKm,
+      repeatFreeZoneCharge:
+        numOrUndefined(repeatFreeZoneCharge) ??
+        DEFAULT_SHOP_SETTINGS.repeatFreeZoneCharge,
+    };
 
     const updated = await prisma.shopSettings.upsert({
       where: { id: 'default-settings' },
-      update: {
-        shopName: shopName || 'VANI MILK CENTER, GOPUVANIPALEM',
-        phone: phone || '7995597719',
-        whatsappNumber: cleanedWhatsApp || '917995597719',
-        address: address || '659J+CX2 Vani milk, Gopuvanipalem, Andhra Pradesh 521002',
-        openingHours: openingHours || 'Morning 5:00 AM - Evening 10:00 PM',
-        googleMapsUrl: googleMapsUrl || 'https://www.google.com/maps/search/?api=1&query=659J%2BCX2+Vani+milk%2C+Gopuvanipalem%2C+Andhra+Pradesh+521002',
-        logoUrl: logoUrl || '/images/shop-logo.svg',
-        aboutDescription: aboutDescription || 'Welcome to Vani Milk Center, Gopuvanipalem.',
-        bannerText: bannerText || '100% Pure & Natural Milk Products | Healthy Life Happy Life | Home Delivery: 7995597719',
-        ...(typeof shopLat === 'number' && !isNaN(shopLat) ? { shopLat } : {}),
-        ...(typeof shopLng === 'number' && !isNaN(shopLng) ? { shopLng } : {}),
-      },
+      update: payload,
       create: {
         id: 'default-settings',
-        shopName: shopName || 'VANI MILK CENTER, GOPUVANIPALEM',
-        phone: phone || '7995597719',
-        whatsappNumber: cleanedWhatsApp || '917995597719',
-        address: address || '659J+CX2 Vani milk, Gopuvanipalem, Andhra Pradesh 521002',
-        openingHours: openingHours || 'Morning 5:00 AM - Evening 10:00 PM',
-        googleMapsUrl: googleMapsUrl || 'https://www.google.com/maps/search/?api=1&query=659J%2BCX2+Vani+milk%2C+Gopuvanipalem%2C+Andhra+Pradesh+521002',
-        logoUrl: logoUrl || '/images/shop-logo.svg',
-        aboutDescription: aboutDescription || 'Welcome to Vani Milk Center, Gopuvanipalem.',
-        bannerText: bannerText || '100% Pure & Natural Milk Products | Healthy Life Happy Life | Home Delivery: 7995597719',
-        shopLat: (typeof shopLat === 'number' && !isNaN(shopLat)) ? shopLat : 16.4307,
-        shopLng: (typeof shopLng === 'number' && !isNaN(shopLng)) ? shopLng : 81.1167,
+        ...payload,
       },
     });
 
-    // Dispatch email alert to shop owner (non-blocking)
+    revalidatePath('/', 'layout');
+    revalidatePath('/');
+    revalidatePath('/products');
+    revalidatePath('/cart');
+    revalidatePath('/contact');
+
     alertShopSettingsUpdated({
       changedFields: {
         'Shop Name': updated.shopName,
-        'Phone Number': updated.phone,
-        'WhatsApp Hotline': updated.whatsappNumber,
-        'Store Address': updated.address,
-        'Opening Hours': updated.openingHours,
-        'Top Banner Text': updated.bannerText,
+        Phone: updated.phone,
+        'Today Milk Price': `₹${updated.todayMilkPrice}/L`,
+        'Today Curd Price': `₹${updated.todayCurdPrice}/kg`,
+        Address: updated.landmark || updated.address,
       },
       adminName: admin.name,
       adminEmail: admin.email,
@@ -143,7 +179,7 @@ export async function PUT(request: Request) {
       message: 'Shop settings updated successfully',
       settings: updated,
     });
-    res.headers.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.headers.set('Cache-Control', 'no-store');
     return res;
   } catch (error) {
     console.error('Error updating settings:', error);

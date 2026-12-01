@@ -4,13 +4,11 @@ import { prisma, isDatabaseConfigured } from '@/lib/db';
 import { getCurrentAdmin } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
-export const revalidate = 0;
 
 const VALID_STATUSES = [
-  'Pending',
-  'Confirmed',
-  'Preparing',
-  'Ready',
+  'Placed',
+  'Packed',
+  'Out for delivery',
   'Delivered',
   'Cancelled',
 ];
@@ -25,11 +23,41 @@ export async function PUT(
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    const { id } = await params;
-    const body = await request.json();
-    const { status, customerName, customerPhone, address, notes, isFunctionOrder, totalAmount } = body;
+    if (!isDatabaseConfigured()) {
+      return NextResponse.json({ error: 'Database not configured' }, { status: 503 });
+    }
 
-    const updateData: any = {};
+    const { id } = await params;
+    const existing = await prisma.order.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        orderCode: true,
+        subtotalAmount: true,
+        deliveryCharge: true,
+        totalAmount: true,
+        status: true,
+      },
+    });
+
+    if (!existing) {
+      return NextResponse.json({ error: 'Order not found' }, { status: 404 });
+    }
+
+    const body = await request.json();
+    const {
+      status,
+      customerName,
+      customerPhone,
+      address,
+      notes,
+      isFunctionOrder,
+      deliveryBoyId,
+      overrideDeliveryCharge,
+    } = body;
+
+    const updateData: Record<string, unknown> = {};
+    const now = new Date();
 
     if (status !== undefined) {
       if (!VALID_STATUSES.includes(status)) {
@@ -39,56 +67,72 @@ export async function PUT(
         );
       }
       updateData.status = status;
+      if (status === 'Packed') updateData.packedAt = now;
+      if (status === 'Out for delivery') updateData.outForDeliveryAt = now;
+      if (status === 'Delivered') updateData.deliveredAt = now;
+      if (status === 'Cancelled') updateData.cancelledAt = now;
     }
 
-    if (customerName !== undefined && customerName.trim()) {
+    if (typeof customerName === 'string' && customerName.trim()) {
       updateData.customerName = customerName.trim();
     }
-
-    if (customerPhone !== undefined && customerPhone.trim()) {
-      updateData.customerPhone = customerPhone.replace(/\D/g, '');
+    if (typeof customerPhone === 'string' && customerPhone.trim()) {
+      updateData.customerPhone = customerPhone.replace(/\D/g, '').slice(-10);
     }
-
-    if (address !== undefined && address.trim()) {
+    if (typeof address === 'string' && address.trim()) {
       updateData.address = address.trim();
     }
-
     if (notes !== undefined) {
-      updateData.notes = notes ? notes.trim() : null;
+      updateData.notes = typeof notes === 'string' && notes.trim() ? notes.trim() : null;
     }
-
     if (isFunctionOrder !== undefined) {
       updateData.isFunctionOrder = Boolean(isFunctionOrder);
     }
-
-    if (totalAmount !== undefined) {
-      const num = parseFloat(totalAmount);
-      if (!isNaN(num) && num >= 0) {
-        updateData.totalAmount = num;
-      }
+    if (deliveryBoyId !== undefined) {
+      updateData.deliveryBoyId =
+        typeof deliveryBoyId === 'string' && deliveryBoyId.trim()
+          ? deliveryBoyId.trim()
+          : null;
     }
 
-    if (!isDatabaseConfigured()) {
-      return NextResponse.json({
-        message: 'Order updated successfully',
-        order: { id, ...updateData },
-      });
+    if (overrideDeliveryCharge !== undefined && overrideDeliveryCharge !== null) {
+      const chargeNum = Number(overrideDeliveryCharge);
+      if (!Number.isFinite(chargeNum) || chargeNum < 0) {
+        return NextResponse.json(
+          { error: 'Delivery charge must be 0 or greater.' },
+          { status: 400 }
+        );
+      }
+      const itemsBase =
+        existing.subtotalAmount > 0
+          ? existing.subtotalAmount
+          : Math.max(0, existing.totalAmount - existing.deliveryCharge);
+      updateData.subtotalAmount = itemsBase;
+      updateData.deliveryCharge = chargeNum;
+      updateData.deliveryChargeOverridden = true;
+      updateData.totalAmount = itemsBase + chargeNum;
     }
 
     const updated = await prisma.order.update({
       where: { id },
       data: updateData,
-      include: { items: true },
+      include: {
+        items: true,
+        deliveryBoy: {
+          select: { id: true, name: true, phone: true },
+        },
+      },
     });
 
     revalidatePath('/admin/orders');
     revalidatePath('/admin');
+    revalidatePath(`/track/${updated.orderCode}`);
 
     const res = NextResponse.json({
       message: 'Order updated successfully',
       order: updated,
     });
-    res.headers.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.headers.set('Cache-Control', 'no-store');
     return res;
   } catch (error) {
     console.error('Error updating order:', error);
@@ -110,14 +154,16 @@ export async function GET(
     }
 
     const { id } = await params;
-
     if (!isDatabaseConfigured()) {
       return NextResponse.json({ error: 'Order not found' }, { status: 404 });
     }
 
     const order = await prisma.order.findUnique({
       where: { id },
-      include: { items: true },
+      include: {
+        items: true,
+        deliveryBoy: { select: { id: true, name: true, phone: true } },
+      },
     });
 
     if (!order) {
@@ -125,10 +171,7 @@ export async function GET(
     }
 
     return NextResponse.json({ order });
-  } catch (error) {
-    if (process.env.NODE_ENV !== 'production') {
-      console.error('Error fetching order details:', error);
-    }
+  } catch {
     return NextResponse.json(
       { error: 'Failed to fetch order details' },
       { status: 500 }
@@ -147,33 +190,25 @@ export async function DELETE(
     }
 
     const { id } = await params;
-
     if (!isDatabaseConfigured()) {
-      return NextResponse.json({ message: 'Order deleted successfully' });
+      return NextResponse.json({ error: 'Database not configured' }, { status: 503 });
     }
 
     const existing = await prisma.order.findUnique({ where: { id } });
     if (!existing) {
-      return NextResponse.json({ message: 'Order already deleted or removed' });
+      return NextResponse.json({ message: 'Order already removed' });
     }
 
     await prisma.$transaction(async (tx) => {
-      await tx.orderItem.deleteMany({
-        where: { orderId: id },
-      });
-      await tx.order.delete({
-        where: { id },
-      });
+      await tx.orderItem.deleteMany({ where: { orderId: id } });
+      await tx.order.delete({ where: { id } });
     });
 
     revalidatePath('/admin/orders');
     revalidatePath('/admin');
 
-    const res = NextResponse.json({ message: 'Order deleted successfully' });
-    res.headers.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
-    return res;
-  } catch (error) {
-    console.error('Error deleting order:', error);
+    return NextResponse.json({ message: 'Order deleted successfully' });
+  } catch {
     return NextResponse.json(
       { error: 'Failed to delete order' },
       { status: 500 }

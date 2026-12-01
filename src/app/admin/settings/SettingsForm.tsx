@@ -1,175 +1,181 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { useShopSettings } from '@/context/ShopSettingsContext';
+import type { ShopSettingsData } from '@/lib/catalog';
 import {
   Save,
   CheckCircle2,
   AlertCircle,
   Loader2,
-  Upload,
-  MessageCircle,
-  Phone,
-  MapPin,
-  Clock,
   Navigation,
-  Store,
   Database,
   ShieldCheck,
-  Key,
   RefreshCw,
-  ExternalLink,
-  Layers,
-  Server,
+  IndianRupee,
+  Truck,
 } from 'lucide-react';
-
-interface SettingsData {
-  id: string;
-  shopName: string;
-  phone: string;
-  whatsappNumber: string;
-  address: string;
-  openingHours: string;
-  googleMapsUrl: string;
-  logoUrl: string;
-  aboutDescription: string;
-  bannerText: string;
-  shopLat?: number | null;
-  shopLng?: number | null;
-}
 
 export default function SettingsForm({
   initialSettings,
 }: {
-  initialSettings: SettingsData;
+  initialSettings: ShopSettingsData;
 }) {
   const router = useRouter();
   const { refreshSettings } = useShopSettings();
 
-  // Shop Settings State
   const [shopName, setShopName] = useState(initialSettings.shopName || '');
   const [phone, setPhone] = useState(initialSettings.phone || '');
   const [whatsappNumber, setWhatsappNumber] = useState(
     initialSettings.whatsappNumber || ''
   );
+  const [landmark, setLandmark] = useState(initialSettings.landmark || '');
   const [address, setAddress] = useState(initialSettings.address || '');
-  const [openingHours, setOpeningHours] = useState(
-    initialSettings.openingHours || ''
+  const [openingHours, setOpeningHours] = useState(initialSettings.openingHours || '');
+  const [openHour, setOpenHour] = useState(String(initialSettings.openHour ?? 5));
+  const [closeHour, setCloseHour] = useState(String(initialSettings.closeHour ?? 22));
+  const [googleMapsUrl, setGoogleMapsUrl] = useState(initialSettings.googleMapsUrl || '');
+  const [googleReviewUrl, setGoogleReviewUrl] = useState(
+    initialSettings.googleReviewUrl || ''
   );
-  const [googleMapsUrl, setGoogleMapsUrl] = useState(
-    initialSettings.googleMapsUrl || ''
+  const [todayMilkPrice, setTodayMilkPrice] = useState(
+    String(initialSettings.todayMilkPrice ?? 70)
   );
-  const [logoUrl, setLogoUrl] = useState(
-    initialSettings.logoUrl || '/images/shop-logo.svg'
-  );
-  const [aboutDescription, setAboutDescription] = useState(
-    initialSettings.aboutDescription || ''
-  );
-  const [bannerText, setBannerText] = useState(
-    initialSettings.bannerText || ''
+  const [todayCurdPrice, setTodayCurdPrice] = useState(
+    String(initialSettings.todayCurdPrice ?? 70)
   );
 
-  // Shop GPS coordinates (live location of the shop)
-  const [shopLat, setShopLat] = useState<number | string>(initialSettings.shopLat ?? 16.4307);
-  const [shopLng, setShopLng] = useState<number | string>(initialSettings.shopLng ?? 81.1167);
-  const [isDetectingShopGps, setIsDetectingShopGps] = useState(false);
-  const [shopGpsStatus, setShopGpsStatus] = useState<string | null>(null);
+  const [shopLat, setShopLat] = useState(String(initialSettings.shopLat ?? 16.4307));
+  const [shopLng, setShopLng] = useState(String(initialSettings.shopLng ?? 81.1167));
+  const [isDetectingGps, setIsDetectingGps] = useState(false);
 
-  const handleDetectShopLocation = () => {
-    if (!navigator.geolocation) {
-      setShopGpsStatus('Geolocation not supported by your browser.');
-      return;
-    }
-    setIsDetectingShopGps(true);
-    setShopGpsStatus('Detecting shop live GPS coordinates...');
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        setShopLat(pos.coords.latitude);
-        setShopLng(pos.coords.longitude);
-        setIsDetectingShopGps(false);
-        setShopGpsStatus(`✅ Shop GPS captured: ${pos.coords.latitude.toFixed(6)}, ${pos.coords.longitude.toFixed(6)} (±${Math.round(pos.coords.accuracy)}m)`);
-      },
-      (err) => {
-        setIsDetectingShopGps(false);
-        setShopGpsStatus(`GPS error: ${err.message || 'Permission denied or unavailable'}`);
-      },
-      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
-    );
-  };
+  // Delivery pricing rules
+  const [freeDeliveryKm, setFreeDeliveryKm] = useState(
+    String(initialSettings.freeDeliveryKm ?? 1)
+  );
+  const [perKmRate, setPerKmRate] = useState(String(initialSettings.perKmRate ?? 8));
+  const [minDeliveryCharge, setMinDeliveryCharge] = useState(
+    String(initialSettings.minDeliveryCharge ?? 10)
+  );
+  const [maxDeliveryKm, setMaxDeliveryKm] = useState(
+    String(initialSettings.maxDeliveryKm ?? 10)
+  );
+  const [repeatFreeZoneCharge, setRepeatFreeZoneCharge] = useState(
+    String(initialSettings.repeatFreeZoneCharge ?? 0)
+  );
 
   const [isSaving, setIsSaving] = useState(false);
-  const [uploadingLogo, setUploadingLogo] = useState(false);
   const [notification, setNotification] = useState<{
     type: 'success' | 'error';
     text: string;
   } | null>(null);
 
-  // PostgreSQL Database Connection State
-  const [dbStatus, setDbStatus] = useState<any>(null);
-  const [isLoadingDbStatus, setIsLoadingDbStatus] = useState(false);
+  // DB Status & Admin Profile
+  const [dbStatus, setDbStatus] = useState<{ status?: string; message?: string } | null>(
+    null
+  );
   const [isSeedingDb, setIsSeedingDb] = useState(false);
 
-  // Admin Account & Security State
   const [adminName, setAdminName] = useState('');
   const [adminEmail, setAdminEmail] = useState('');
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [isSavingProfile, setIsSavingProfile] = useState(false);
 
-  const showNotification = (text: string, type: 'success' | 'error' = 'success') => {
+  const notify = (text: string, type: 'success' | 'error' = 'success') => {
     setNotification({ text, type });
     setTimeout(() => setNotification(null), 4000);
   };
 
-  // Fetch Database status and current Admin profile
-  const fetchDbStatus = async () => {
-    setIsLoadingDbStatus(true);
-    try {
-      const res = await fetch('/api/database/status');
-      const data = await res.json();
-      setDbStatus(data);
-    } catch (e) {
-      console.warn('DB status fetch error:', e);
-    } finally {
-      setIsLoadingDbStatus(false);
-    }
-  };
-
-  const fetchAdminProfile = async () => {
-    try {
-      const res = await fetch('/api/auth/profile');
-      if (res.ok) {
-        const data = await res.json();
-        if (data.admin) {
-          setAdminName(data.admin.name || '');
-          setAdminEmail(data.admin.email || '');
-        }
-      }
-    } catch (e) {
-      console.warn('Profile fetch error:', e);
-    }
-  };
-
   useEffect(() => {
-    fetchDbStatus();
-    fetchAdminProfile();
+    fetch('/api/database/status')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => d && setDbStatus(d))
+      .catch(() => {});
+
+    fetch('/api/auth/profile')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.admin) {
+          setAdminName(d.admin.name || '');
+          setAdminEmail(d.admin.email || '');
+        }
+      })
+      .catch(() => {});
   }, []);
+
+  const handleDetectShopLocation = () => {
+    if (!navigator.geolocation) return;
+    setIsDetectingGps(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setShopLat(pos.coords.latitude.toFixed(6));
+        setShopLng(pos.coords.longitude.toFixed(6));
+        setIsDetectingGps(false);
+        notify('Shop GPS coordinates updated in form.');
+      },
+      () => {
+        setIsDetectingGps(false);
+        notify('Could not read GPS location.', 'error');
+      },
+      { enableHighAccuracy: true, timeout: 10000 }
+    );
+  };
+
+  const handleSaveShopSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setIsSaving(true);
+    try {
+      const res = await fetch('/api/settings', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          shopName,
+          phone,
+          whatsappNumber,
+          landmark,
+          address,
+          openingHours,
+          openHour: parseInt(openHour, 10) || 5,
+          closeHour: parseInt(closeHour, 10) || 22,
+          googleMapsUrl,
+          googleReviewUrl,
+          todayMilkPrice: parseFloat(todayMilkPrice) || 70,
+          todayCurdPrice: parseFloat(todayCurdPrice) || 70,
+          shopLat: parseFloat(shopLat) || 16.4307,
+          shopLng: parseFloat(shopLng) || 81.1167,
+          freeDeliveryKm: parseFloat(freeDeliveryKm) || 1,
+          perKmRate: parseFloat(perKmRate) || 8,
+          minDeliveryCharge: parseFloat(minDeliveryCharge) || 10,
+          maxDeliveryKm: parseFloat(maxDeliveryKm) || 10,
+          repeatFreeZoneCharge: parseFloat(repeatFreeZoneCharge) || 0,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to save settings');
+      notify('Settings saved! Public storefront updated.');
+      await refreshSettings();
+      router.refresh();
+    } catch (err: unknown) {
+      notify(err instanceof Error ? err.message : 'Save failed', 'error');
+    } finally {
+      setIsSaving(false);
+    }
+  };
 
   const handleSyncDatabase = async () => {
     setIsSeedingDb(true);
     try {
       const res = await fetch('/api/database/status', { method: 'POST' });
       const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || 'Database seeding failed');
-      }
-      showNotification(data.message || 'Database synchronized successfully!');
-      fetchDbStatus();
+      if (!res.ok) throw new Error(data.error || 'Database sync failed');
+      notify(data.message || 'Database synced.');
+      const statusRes = await fetch('/api/database/status');
+      if (statusRes.ok) setDbStatus(await statusRes.json());
       router.refresh();
-    } catch (err: any) {
-      showNotification(err.message || 'Database sync failed', 'error');
+    } catch (err: unknown) {
+      notify(err instanceof Error ? err.message : 'Sync failed', 'error');
     } finally {
       setIsSeedingDb(false);
     }
@@ -189,590 +195,416 @@ export default function SettingsForm({
           newPassword: newPassword || undefined,
         }),
       });
-
       const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || 'Failed to update admin profile');
-      }
-
-      showNotification('Admin credentials updated successfully!');
+      if (!res.ok) throw new Error(data.error || 'Failed to update profile');
+      notify('Admin credentials updated.');
       setCurrentPassword('');
       setNewPassword('');
-    } catch (err: any) {
-      showNotification(err.message || 'Error updating credentials', 'error');
+    } catch (err: unknown) {
+      notify(err instanceof Error ? err.message : 'Profile update failed', 'error');
     } finally {
       setIsSavingProfile(false);
     }
   };
 
-  const handleLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    setUploadingLogo(true);
-    try {
-      const formData = new FormData();
-      formData.append('file', file);
-
-      const res = await fetch('/api/upload', {
-        method: 'POST',
-        body: formData,
-      });
-
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || 'Failed to upload logo');
-      }
-
-      setLogoUrl(data.url);
-      showNotification('Logo uploaded successfully!');
-    } catch (err: any) {
-      showNotification(err.message || 'Logo upload failed', 'error');
-    } finally {
-      setUploadingLogo(false);
-    }
-  };
-
-  const handleSaveShopSettings = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setIsSaving(true);
-
-    try {
-      const res = await fetch('/api/settings', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          shopName,
-          phone,
-          whatsappNumber,
-          address,
-          openingHours,
-          googleMapsUrl,
-          logoUrl,
-          aboutDescription,
-          bannerText,
-          shopLat: parseFloat(String(shopLat)) || 16.4307,
-          shopLng: parseFloat(String(shopLng)) || 81.1167,
-        }),
-      });
-
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || 'Failed to save settings');
-      }
-
-      showNotification('Store settings saved successfully!');
-      refreshSettings();
-      router.refresh();
-    } catch (err: any) {
-      showNotification(err.message || 'Something went wrong', 'error');
-    } finally {
-      setIsSaving(false);
-    }
-  };
-
   return (
-    <div className="max-w-5xl mx-auto space-y-8">
-      {/* Header */}
+    <div className="max-w-4xl mx-auto space-y-8">
       <div>
-        <h2 className="text-2xl font-black text-slate-900 tracking-tight">
-          Shop Operations &amp; PostgreSQL Database Settings
+        <h2 className="text-2xl font-black text-slate-900">
+          Shop, Today&apos;s Rates &amp; Delivery Settings
         </h2>
-        <p className="text-xs text-slate-500 mt-1">
-          Manage your PostgreSQL database, store information, customer WhatsApp hotline, and admin credentials.
+        <p className="text-xs text-slate-600 mt-1">
+          Edit daily milk/curd prices, hours, address landmark, review link, and distance delivery pricing without touching code.
         </p>
       </div>
 
-      {/* Notifications */}
       {notification && (
         <div
-          className={`flex items-center gap-3 p-4 rounded-2xl text-xs font-bold transition-all shadow-xs ${
+          className={`flex items-center gap-2.5 p-4 rounded-2xl text-xs font-bold ${
             notification.type === 'success'
               ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
               : 'bg-rose-50 text-rose-800 border border-rose-200'
           }`}
         >
           {notification.type === 'success' ? (
-            <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
           ) : (
-            <AlertCircle className="w-5 h-5 text-rose-600 shrink-0" />
+            <AlertCircle className="w-4 h-4 shrink-0" />
           )}
           <span>{notification.text}</span>
         </div>
       )}
 
-      {/* ======================================================================== */}
-      {/* 1. POSTGRESQL DATABASE HUB */}
-      {/* ======================================================================== */}
-      <div className="bg-gradient-to-br from-slate-900 via-slate-800 to-sky-950 text-white rounded-3xl p-6 sm:p-8 shadow-xl border border-slate-700/60 space-y-6">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-700/70 pb-5">
-          <div className="flex items-center gap-3">
-            <div className="w-12 h-12 rounded-2xl bg-emerald-500/20 border border-emerald-500/30 flex items-center justify-center text-emerald-400">
-              <Database className="w-6 h-6" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h3 className="font-black text-lg">PostgreSQL Database</h3>
-                <span
-                  className={`text-[10px] uppercase font-black px-2.5 py-0.5 rounded-full ${
-                    dbStatus?.status === 'connected'
-                      ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
-                      : 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
-                  }`}
-                >
-                  {dbStatus?.status === 'connected' ? '● Connected' : '○ Ready for Connection'}
-                </span>
-              </div>
-              <p className="text-xs text-slate-300 mt-0.5">
-                PostgreSQL Engine • Host: <code className="text-sky-300 font-mono">{dbStatus?.host || 'localhost:5432'}</code>
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={fetchDbStatus}
-              disabled={isLoadingDbStatus}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-semibold transition-colors disabled:opacity-50 cursor-pointer"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${isLoadingDbStatus ? 'animate-spin' : ''}`} />
-              <span>Test Connection</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Database Metrics Grid */}
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs">
-          <div className="p-3.5 rounded-2xl bg-white/5 border border-white/10">
-            <span className="text-[10px] text-slate-400 uppercase font-bold block mb-1">Categories</span>
-            <span className="text-xl font-black text-white">{dbStatus?.counts?.categories ?? '-'}</span>
-          </div>
-          <div className="p-3.5 rounded-2xl bg-white/5 border border-white/10">
-            <span className="text-[10px] text-slate-400 uppercase font-bold block mb-1">Products</span>
-            <span className="text-xl font-black text-white">{dbStatus?.counts?.products ?? '-'}</span>
-          </div>
-          <div className="p-3.5 rounded-2xl bg-white/5 border border-white/10">
-            <span className="text-[10px] text-slate-400 uppercase font-bold block mb-1">Pack Sizes</span>
-            <span className="text-xl font-black text-white">{dbStatus?.counts?.variants ?? '-'}</span>
-          </div>
-          <div className="p-3.5 rounded-2xl bg-white/5 border border-white/10">
-            <span className="text-[10px] text-slate-400 uppercase font-bold block mb-1">Orders</span>
-            <span className="text-xl font-black text-white">{dbStatus?.counts?.orders ?? '-'}</span>
-          </div>
-          <div className="p-3.5 rounded-2xl bg-white/5 border border-white/10 col-span-2 sm:col-span-1">
-            <span className="text-[10px] text-slate-400 uppercase font-bold block mb-1">Admins</span>
-            <span className="text-xl font-black text-white">{dbStatus?.counts?.users ?? '-'}</span>
-          </div>
-        </div>
-
-        {/* Seeding & Quick Sync Action */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 rounded-2xl bg-slate-950/40 border border-slate-700/60">
-          <div className="text-xs space-y-0.5">
-            <p className="font-bold text-white flex items-center gap-1.5">
-              <Server className="w-3.5 h-3.5 text-sky-400" />
-              <span>Initial Database Seeding &amp; Table Population</span>
-            </p>
-            <p className="text-slate-400 text-[11px]">
-              Sync all fresh dairy products, curd buckets, ghee, and default settings directly into your PostgreSQL database.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={handleSyncDatabase}
-            disabled={isSeedingDb}
-            className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs shadow-md transition-all active:scale-95 disabled:opacity-50 cursor-pointer shrink-0"
-          >
-            {isSeedingDb ? (
-              <>
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                <span>Syncing Database...</span>
-              </>
-            ) : (
-              <>
-                <RefreshCw className="w-3.5 h-3.5" />
-                <span>Seed / Populate PostgreSQL</span>
-              </>
-            )}
-          </button>
-        </div>
-      </div>
-
-      {/* ======================================================================== */}
-      {/* 2. ADMIN ACCOUNT & SECURITY SETTINGS */}
-      {/* ======================================================================== */}
+      {/* Main Shop & Pricing Settings Form */}
       <form
-        onSubmit={handleSaveProfile}
-        className="bg-white rounded-3xl border border-slate-200/90 shadow-sm p-6 sm:p-8 space-y-5"
+        onSubmit={handleSaveShopSettings}
+        className="bg-white rounded-3xl border border-slate-200 p-6 sm:p-8 shadow-xs space-y-8"
       >
-        <div className="border-b border-slate-100 pb-4">
-          <h3 className="font-extrabold text-slate-900 text-base flex items-center gap-2">
-            <ShieldCheck className="w-5 h-5 text-sky-600" />
-            <span>Admin Account &amp; Credentials Security</span>
+        {/* Today's Rates */}
+        <div className="space-y-4">
+          <h3 className="font-extrabold text-base text-[#1E5FA8] flex items-center gap-2">
+            <IndianRupee className="w-4 h-4" />
+            <span>Today&apos;s Top Strip Rates</span>
           </h3>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Modify the admin login name, email address, or update your password directly.
-          </p>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
-          <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1.5 uppercase">
-              Admin Name <span className="text-rose-500">*</span>
-            </label>
-            <input
-              type="text"
-              required
-              value={adminName}
-              onChange={(e) => setAdminName(e.target.value)}
-              placeholder="e.g. Lakshman Kumar Siddireddy"
-              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-sky-500"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1.5 uppercase">
-              Admin Email (Username) <span className="text-rose-500">*</span>
-            </label>
-            <input
-              type="email"
-              required
-              value={adminEmail}
-              onChange={(e) => setAdminEmail(e.target.value)}
-              placeholder="siddreddylakshmankumar@gmail.com"
-              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-sky-500"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1.5 uppercase">
-              Current Password (required to change password)
-            </label>
-            <input
-              type="password"
-              value={currentPassword}
-              onChange={(e) => setCurrentPassword(e.target.value)}
-              placeholder="Enter existing password"
-              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-sky-500"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1.5 uppercase">
-              New Password (optional)
-            </label>
-            <input
-              type="password"
-              value={newPassword}
-              onChange={(e) => setNewPassword(e.target.value)}
-              placeholder="Minimum 6 characters"
-              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-sky-500"
-            />
-          </div>
-        </div>
-
-        <div className="flex justify-end pt-2">
-          <button
-            type="submit"
-            disabled={isSavingProfile}
-            className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs shadow-sm transition-all active:scale-95 disabled:opacity-50 cursor-pointer"
-          >
-            {isSavingProfile ? (
-              <>
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                <span>Saving Credentials...</span>
-              </>
-            ) : (
-              <>
-                <Key className="w-3.5 h-3.5" />
-                <span>Update Admin Credentials</span>
-              </>
-            )}
-          </button>
-        </div>
-      </form>
-
-      {/* ======================================================================== */}
-      {/* 3. STORE DETAILS & WHATSAPP CONFIGURATION */}
-      {/* ======================================================================== */}
-      <form onSubmit={handleSaveShopSettings} className="space-y-6">
-        <div className="bg-white rounded-3xl border border-slate-200/90 shadow-sm p-6 sm:p-8 space-y-5">
-          <h3 className="font-extrabold text-slate-900 text-base flex items-center gap-2">
-            <Store className="w-4 h-4 text-sky-600" />
-            <span>Store Profile &amp; Contact Hotline</span>
-          </h3>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1.5 uppercase">
-                Shop Display Name <span className="text-rose-500">*</span>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                Today&apos;s Milk Price (₹ / Litre)
+              </label>
+              <input
+                type="number"
+                step="1"
+                min="1"
+                value={todayMilkPrice}
+                onChange={(e) => setTodayMilkPrice(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm font-bold"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                Today&apos;s Curd Price (₹ / kg)
+              </label>
+              <input
+                type="number"
+                step="1"
+                min="1"
+                value={todayCurdPrice}
+                onChange={(e) => setTodayCurdPrice(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm font-bold"
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* Shop Contact, Landmark & Hours */}
+        <div className="space-y-4 pt-6 border-t border-slate-100">
+          <h3 className="font-extrabold text-base text-[#1E5FA8]">
+            Shop Contact, Landmark &amp; Hours
+          </h3>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                Shop Name
               </label>
               <input
                 type="text"
                 required
                 value={shopName}
                 onChange={(e) => setShopName(e.target.value)}
-                placeholder="VANI MILK CENTER, GOPUVANIPALEM"
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-sky-500"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1.5 uppercase">
-                Primary Phone Number (Customer calls)
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                Phone Number
               </label>
-              <div className="relative">
-                <Phone className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  type="text"
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                  placeholder="7995597719"
-                  className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-sky-500"
-                />
-              </div>
+              <input
+                type="text"
+                required
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm"
+              />
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1.5 uppercase">
-                WhatsApp Order Dispatch Number <span className="text-rose-500">*</span>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                WhatsApp Number (with 91)
               </label>
-              <div className="relative">
-                <MessageCircle className="w-4 h-4 text-emerald-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  type="text"
-                  required
-                  value={whatsappNumber}
-                  onChange={(e) => setWhatsappNumber(e.target.value)}
-                  placeholder="917995597719"
-                  className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-sky-500"
-                />
-              </div>
-              <span className="text-[11px] text-slate-400 mt-1 block">
-                Include country code without + or spaces (e.g. 917995597719)
-              </span>
+              <input
+                type="text"
+                required
+                value={whatsappNumber}
+                onChange={(e) => setWhatsappNumber(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm"
+              />
+            </div>
+
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                Plain Address with Landmark
+              </label>
+              <input
+                type="text"
+                value={landmark}
+                onChange={(e) => setLandmark(e.target.value)}
+                placeholder="e.g. Main Road, Near Ramalayam Temple, Gopuvanipalem"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm"
+              />
+            </div>
+
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                Full Address &amp; Plus Code
+              </label>
+              <input
+                type="text"
+                value={address}
+                onChange={(e) => setAddress(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm"
+              />
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1.5 uppercase">
-                Store Logo
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                Hours Label
               </label>
-              <div className="flex items-center gap-3">
-                <div className="w-12 h-12 rounded-xl border border-slate-200 p-1 bg-slate-50 flex items-center justify-center shrink-0 overflow-hidden">
-                  <Image
-                    src={logoUrl || '/images/shop-logo.svg'}
-                    alt="Store Logo"
-                    width={40}
-                    height={40}
-                    className="object-contain"
-                  />
-                </div>
-
-                <div className="space-y-1.5 flex-1">
-                  <input
-                    type="text"
-                    value={logoUrl}
-                    onChange={(e) => setLogoUrl(e.target.value)}
-                    placeholder="/images/shop-logo.svg"
-                    className="w-full px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-mono text-slate-700 focus:ring-2 focus:ring-sky-500 focus:outline-none"
-                  />
-                  <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold cursor-pointer transition-colors">
-                    <Upload className="w-3 h-3" />
-                    <span>{uploadingLogo ? 'Uploading...' : 'Upload Logo'}</span>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      onChange={handleLogoUpload}
-                      disabled={uploadingLogo}
-                      className="hidden"
-                    />
-                  </label>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Location & Opening Hours */}
-        <div className="bg-white rounded-3xl border border-slate-200/90 shadow-sm p-6 sm:p-8 space-y-5">
-          <h3 className="font-extrabold text-slate-900 text-base flex items-center gap-2">
-            <MapPin className="w-4 h-4 text-sky-600" />
-            <span>Shop Location &amp; Hours</span>
-          </h3>
-
-          <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1.5 uppercase">
-              Physical Shop Address
-            </label>
-            <textarea
-              rows={2}
-              value={address}
-              onChange={(e) => setAddress(e.target.value)}
-              placeholder="e.g. 659J+CX2 Vani milk, Gopuvanipalem, Andhra Pradesh 521002"
-              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-sky-500 resize-none"
-            />
-          </div>
-
-          {/* Shop Live GPS Coordinates */}
-          <div className="p-4 rounded-2xl bg-sky-50 border border-sky-200 space-y-3">
-            <div className="flex items-center justify-between flex-wrap gap-2">
-              <div>
-                <p className="text-xs font-extrabold text-sky-800 flex items-center gap-1.5">
-                  <Navigation className="w-3.5 h-3.5 text-sky-600" />
-                  Shop Live GPS Coordinates
-                </p>
-                <p className="text-[11px] text-sky-600 mt-0.5">
-                  Used for delivery charge calculation and delivery boy navigation route.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={handleDetectShopLocation}
-                disabled={isDetectingShopGps}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold transition-all active:scale-95 disabled:opacity-50 cursor-pointer"
-              >
-                {isDetectingShopGps ? (
-                  <><Loader2 className="w-3.5 h-3.5 animate-spin" /><span>Detecting...</span></>
-                ) : (
-                  <><Navigation className="w-3.5 h-3.5" /><span>📍 Detect Shop Live Location</span></>
-                )}
-              </button>
+              <input
+                type="text"
+                value={openingHours}
+                onChange={(e) => setOpeningHours(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm"
+              />
             </div>
 
-            {shopGpsStatus && (
-              <p className={`text-[11px] font-medium px-2 py-1.5 rounded-lg ${
-                shopGpsStatus.startsWith('✅') ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'
-              }`}>
-                {shopGpsStatus}
-              </p>
-            )}
-
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-2 gap-2">
               <div>
-                <label className="block text-[11px] font-bold text-sky-700 mb-1 uppercase">Shop Latitude</label>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Open Hour (0-23 IST)
+                </label>
                 <input
                   type="number"
-                  step="0.000001"
-                  value={shopLat}
-                  onChange={(e) => setShopLat(e.target.value)}
-                  placeholder="16.430700"
-                  className="w-full px-3 py-2 rounded-xl border border-sky-200 bg-white text-xs font-mono text-slate-800 focus:outline-none focus:ring-2 focus:ring-sky-500"
+                  min={0}
+                  max={23}
+                  value={openHour}
+                  onChange={(e) => setOpenHour(e.target.value)}
+                  className="w-full px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm"
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-bold text-sky-700 mb-1 uppercase">Shop Longitude</label>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Close Hour (1-24 IST)
+                </label>
                 <input
                   type="number"
-                  step="0.000001"
-                  value={shopLng}
-                  onChange={(e) => setShopLng(e.target.value)}
-                  placeholder="81.116700"
-                  className="w-full px-3 py-2 rounded-xl border border-sky-200 bg-white text-xs font-mono text-slate-800 focus:outline-none focus:ring-2 focus:ring-sky-500"
-                />
-              </div>
-            </div>
-
-            {shopLat && shopLng && (
-              <a
-                href={`https://maps.google.com/?q=${shopLat},${shopLng}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 text-[11px] font-bold text-sky-700 hover:underline"
-              >
-                <ExternalLink className="w-3 h-3" />
-                Preview Shop Location on Google Maps
-              </a>
-            )}
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1.5 uppercase">
-                Opening Hours
-              </label>
-              <div className="relative">
-                <Clock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  type="text"
-                  value={openingHours}
-                  onChange={(e) => setOpeningHours(e.target.value)}
-                  placeholder="Morning: 5:30 AM - 1:00 PM | Evening: 4:30 PM - 9:30 PM"
-                  className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-sky-500"
+                  min={1}
+                  max={24}
+                  value={closeHour}
+                  onChange={(e) => setCloseHour(e.target.value)}
+                  className="w-full px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm"
                 />
               </div>
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1.5 uppercase">
-                Google Maps Location URL
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                Google Maps Link
               </label>
-              <div className="relative">
-                <Navigation className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  type="text"
-                  value={googleMapsUrl}
-                  onChange={(e) => setGoogleMapsUrl(e.target.value)}
-                  placeholder="https://maps.google.com/?q=..."
-                  className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-sky-500"
-                />
-              </div>
+              <input
+                type="url"
+                value={googleMapsUrl}
+                onChange={(e) => setGoogleMapsUrl(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                Google Review Link
+              </label>
+              <input
+                type="url"
+                value={googleReviewUrl}
+                onChange={(e) => setGoogleReviewUrl(e.target.value)}
+                placeholder="https://g.page/r/..."
+                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm"
+              />
             </div>
           </div>
         </div>
 
-        {/* About Story & Banner */}
-        <div className="bg-white rounded-3xl border border-slate-200/90 shadow-sm p-6 sm:p-8 space-y-5">
-          <h3 className="font-extrabold text-slate-900 text-base">
-            About Description &amp; Top Announcement Banner
-          </h3>
-
-          <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1.5 uppercase">
-              About Shop Story (displayed on About page &amp; footer)
-            </label>
-            <textarea
-              rows={3}
-              value={aboutDescription}
-              onChange={(e) => setAboutDescription(e.target.value)}
-              placeholder="Describe your dairy history, pure quality milk, curd, and catering orders..."
-              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-sky-500 resize-none"
-            />
+        {/* Shop Coordinates & Distance Delivery Pricing */}
+        <div className="space-y-4 pt-6 border-t border-slate-100">
+          <div className="flex items-center justify-between flex-wrap gap-2">
+            <h3 className="font-extrabold text-base text-[#1E5FA8] flex items-center gap-2">
+              <Truck className="w-4 h-4" />
+              <span>Distance-Based Delivery Pricing &amp; Shop GPS</span>
+            </h3>
+            <button
+              type="button"
+              onClick={handleDetectShopLocation}
+              disabled={isDetectingGps}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-50 text-[#1E5FA8] text-xs font-bold border border-sky-200 cursor-pointer"
+            >
+              <Navigation className="w-3.5 h-3.5" />
+              <span>{isDetectingGps ? 'Detecting...' : 'Use Current Shop GPS'}</span>
+            </button>
           </div>
 
-          <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1.5 uppercase">
-              Top Announcement Banner Text
-            </label>
-            <input
-              type="text"
-              value={bannerText}
-              onChange={(e) => setBannerText(e.target.value)}
-              placeholder="100% Pure & Natural Milk Products | Healthy Life Happy Life | Home Delivery: 7995597719"
-              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-sky-500"
-            />
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                Shop Latitude
+              </label>
+              <input
+                type="text"
+                value={shopLat}
+                onChange={(e) => setShopLat(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm font-mono"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                Shop Longitude
+              </label>
+              <input
+                type="text"
+                value={shopLng}
+                onChange={(e) => setShopLng(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm font-mono"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                Free Distance (km)
+              </label>
+              <input
+                type="number"
+                step="0.5"
+                min="0"
+                value={freeDeliveryKm}
+                onChange={(e) => setFreeDeliveryKm(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm font-bold"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                Per-km Rate beyond free km (₹)
+              </label>
+              <input
+                type="number"
+                step="1"
+                min="0"
+                value={perKmRate}
+                onChange={(e) => setPerKmRate(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm font-bold"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                Minimum Charge beyond free km (₹)
+              </label>
+              <input
+                type="number"
+                step="1"
+                min="0"
+                value={minDeliveryCharge}
+                onChange={(e) => setMinDeliveryCharge(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm font-bold"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                Max Delivery Distance (km)
+              </label>
+              <input
+                type="number"
+                step="1"
+                min="1"
+                value={maxDeliveryKm}
+                onChange={(e) => setMaxDeliveryKm(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm font-bold"
+              />
+            </div>
+            <div className="sm:col-span-3">
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                Repeat Order Charge within Free Distance (₹, default 0)
+              </label>
+              <input
+                type="number"
+                step="1"
+                min="0"
+                value={repeatFreeZoneCharge}
+                onChange={(e) => setRepeatFreeZoneCharge(e.target.value)}
+                className="w-full sm:w-64 px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm font-bold"
+              />
+            </div>
           </div>
         </div>
 
-        {/* Submit Button */}
-        <div className="flex justify-end pt-2">
-          <button
-            type="submit"
-            disabled={isSaving}
-            className="flex items-center gap-2 px-8 py-3.5 rounded-2xl bg-sky-600 hover:bg-sky-700 text-white font-extrabold text-sm shadow-md hover:shadow-lg transition-all active:scale-95 disabled:opacity-50 cursor-pointer"
-          >
-            {isSaving ? (
-              <>
-                <Loader2 className="w-4 h-4 animate-spin" />
-                <span>Saving Store Settings...</span>
-              </>
-            ) : (
-              <>
-                <Save className="w-4 h-4" />
-                <span>Save All Store Settings</span>
-              </>
-            )}
-          </button>
+        <button
+          type="submit"
+          disabled={isSaving}
+          className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-[#2E9E5B] hover:bg-[#237D47] text-white font-bold text-sm shadow cursor-pointer disabled:opacity-50"
+        >
+          {isSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+          <span>Save All Shop &amp; Delivery Settings</span>
+        </button>
+      </form>
+
+      {/* Database Sync Card */}
+      <div className="bg-slate-900 text-white rounded-3xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex items-center gap-3">
+          <Database className="w-6 h-6 text-emerald-400 shrink-0" />
+          <div>
+            <h3 className="font-bold text-base">
+              PostgreSQL Database ({dbStatus?.status || 'checking...'})
+            </h3>
+            <p className="text-xs text-slate-300">
+              {dbStatus?.message || 'Ensure schema is pushed before syncing default seed data.'}
+            </p>
+          </div>
         </div>
+        <button
+          type="button"
+          onClick={handleSyncDatabase}
+          disabled={isSeedingDb}
+          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+        >
+          <RefreshCw className={`w-4 h-4 ${isSeedingDb ? 'animate-spin' : ''}`} />
+          <span>Sync Default Data</span>
+        </button>
+      </div>
+
+      {/* Admin Credentials */}
+      <form
+        onSubmit={handleSaveProfile}
+        className="bg-white rounded-3xl border border-slate-200 p-6 sm:p-8 shadow-xs space-y-4"
+      >
+        <h3 className="font-extrabold text-base text-slate-900 flex items-center gap-2">
+          <ShieldCheck className="w-4 h-4 text-[#1E5FA8]" />
+          <span>Admin Account &amp; Password</span>
+        </h3>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <input
+            type="text"
+            value={adminName}
+            onChange={(e) => setAdminName(e.target.value)}
+            placeholder="Admin Name"
+            className="px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm"
+          />
+          <input
+            type="email"
+            value={adminEmail}
+            onChange={(e) => setAdminEmail(e.target.value)}
+            placeholder="Admin Email"
+            className="px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm"
+          />
+          <input
+            type="password"
+            value={currentPassword}
+            onChange={(e) => setCurrentPassword(e.target.value)}
+            placeholder="Current Password (to change password)"
+            autoComplete="current-password"
+            className="px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm"
+          />
+          <input
+            type="password"
+            value={newPassword}
+            onChange={(e) => setNewPassword(e.target.value)}
+            placeholder="New Password (min 6 chars)"
+            autoComplete="new-password"
+            className="px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm"
+          />
+        </div>
+        <button
+          type="submit"
+          disabled={isSavingProfile}
+          className="px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs cursor-pointer disabled:opacity-50"
+        >
+          {isSavingProfile ? 'Updating...' : 'Update Admin Profile'}
+        </button>
       </form>
     </div>
   );

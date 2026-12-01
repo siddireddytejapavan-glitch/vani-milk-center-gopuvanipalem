@@ -6,15 +6,27 @@ import OrderManager from './OrderManager';
 export const dynamic = 'force-dynamic';
 
 export default async function AdminOrdersPage() {
-  let orders: any[] = [];
+  let orders: unknown[] = [];
+  let deliveryBoys: Array<{ id: string; name: string; phone: string; isActive: boolean }> = [];
+
   if (isDatabaseConfigured()) {
     try {
-      orders = await prisma.order.findMany({
-        include: {
-          items: true,
-        },
-        orderBy: { createdAt: 'desc' },
-      });
+      const [dbOrders, dbBoys] = await Promise.all([
+        prisma.order.findMany({
+          include: {
+            items: true,
+            deliveryBoy: { select: { id: true, name: true, phone: true } },
+          },
+          orderBy: { createdAt: 'desc' },
+        }),
+        prisma.deliveryBoy.findMany({
+          where: { isActive: true },
+          select: { id: true, name: true, phone: true, isActive: true },
+          orderBy: { name: 'asc' },
+        }),
+      ]);
+      orders = dbOrders;
+      deliveryBoys = dbBoys;
     } catch (error) {
       if (process.env.NODE_ENV !== 'production') {
         console.warn('Orders fetch skipped:', error);
@@ -30,9 +42,10 @@ export default async function AdminOrdersPage() {
   return (
     <div className="max-w-7xl mx-auto">
       <OrderManager
-        initialOrders={orders as any}
-        shopName={settings?.shopName || 'VANI MILK CENTER, GOPIVANIPALEM'}
-        availableProducts={catalogData.products as any}
+        initialOrders={orders as React.ComponentProps<typeof OrderManager>['initialOrders']}
+        shopName={settings.shopName}
+        availableProducts={catalogData.products}
+        deliveryBoys={deliveryBoys}
       />
     </div>
   );

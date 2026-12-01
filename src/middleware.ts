@@ -1,21 +1,25 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
+import { verifyAdminJwtEdge } from '@/lib/jwtEdge';
 
-export function middleware(request: NextRequest) {
+export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
   const token = request.cookies.get('dairy_admin_token')?.value;
+  const session = token ? await verifyAdminJwtEdge(token) : null;
 
-  // Protect all /admin routes except /admin/login
   if (pathname.startsWith('/admin') && pathname !== '/admin/login') {
-    if (!token) {
+    if (!session) {
       const loginUrl = new URL('/admin/login', request.url);
       loginUrl.searchParams.set('redirect', pathname);
-      return NextResponse.redirect(loginUrl);
+      const res = NextResponse.redirect(loginUrl);
+      if (token) {
+        res.cookies.delete('dairy_admin_token');
+      }
+      return res;
     }
   }
 
-  // If already logged in and navigating to /admin/login, redirect to /admin
-  if (pathname === '/admin/login' && token) {
+  if (pathname === '/admin/login' && session) {
     return NextResponse.redirect(new URL('/admin', request.url));
   }
 

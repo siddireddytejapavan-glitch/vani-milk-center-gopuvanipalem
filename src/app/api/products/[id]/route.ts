@@ -198,6 +198,11 @@ export async function PUT(
       include: { category: true, variants: true },
     });
 
+    revalidatePath('/', 'layout');
+    revalidatePath('/');
+    revalidatePath('/products');
+    revalidatePath('/admin/products');
+
     // Dispatch email alert to shop owner (non-blocking)
     if (updated) {
       alertProductUpdated({
@@ -285,6 +290,11 @@ export async function DELETE(
         where: { id },
       });
     });
+
+    revalidatePath('/', 'layout');
+    revalidatePath('/');
+    revalidatePath('/products');
+    revalidatePath('/admin/products');
 
     // Dispatch email alert to shop owner (non-blocking)
     alertProductUpdated({

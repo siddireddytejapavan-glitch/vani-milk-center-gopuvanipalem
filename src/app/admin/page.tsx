@@ -346,7 +346,8 @@ export default async function AdminDashboardPage() {
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {recentOrders.map((order) => {
-                  const customerWhatsAppMsg = `Hello ${order.customerName}, regarding your dairy order #${order.id.slice(-6).toUpperCase()} at ${settings?.shopName}...`;
+                  const code = order.orderCode || `#${order.id.slice(-6).toUpperCase()}`;
+                  const customerWhatsAppMsg = `Hello ${order.customerName}, regarding your dairy order ${code} at ${settings?.shopName}...`;
                   const customerWhatsAppUrl = generateWhatsAppLink(
                     order.customerPhone,
                     customerWhatsAppMsg
@@ -355,7 +356,7 @@ export default async function AdminDashboardPage() {
                   return (
                     <tr key={order.id} className="hover:bg-slate-50/80 transition-colors">
                       <td className="px-6 py-4 font-mono font-bold text-xs text-slate-800">
-                        #{order.id.slice(-6).toUpperCase()}
+                        {code}
                         {order.isFunctionOrder && (
                           <span className="ml-2 inline-block px-2 py-0.5 rounded text-[10px] font-extrabold bg-purple-100 text-purple-800">
                             Function Order
@@ -374,7 +375,7 @@ export default async function AdminDashboardPage() {
                       <td className="px-6 py-4 text-xs text-slate-600 max-w-xs truncate">
                         {order.items && order.items.length > 0
                           ? order.items
-                              .map((i: any) => `${i.productName} (${i.packSize} × ${i.quantity})`)
+                              .map((i: { productName: string; packSize: string; quantity: number }) => `${i.productName} (${i.packSize} × ${i.quantity})`)
                               .join(', ')
                           : 'No items recorded'}
                       </td>
@@ -384,16 +385,14 @@ export default async function AdminDashboardPage() {
                       <td className="px-6 py-4">
                         <span
                           className={`inline-flex items-center px-2.5 py-1 rounded-full text-xs font-bold ${
-                            order.status === 'Pending'
+                            order.status === 'Placed'
                               ? 'bg-amber-100 text-amber-800'
-                              : order.status === 'Confirmed'
+                              : order.status === 'Packed'
                               ? 'bg-sky-100 text-sky-800'
-                              : order.status === 'Preparing'
+                              : order.status === 'Out for delivery'
                               ? 'bg-indigo-100 text-indigo-800'
-                              : order.status === 'Ready'
-                              ? 'bg-emerald-100 text-emerald-800'
                               : order.status === 'Delivered'
-                              ? 'bg-green-100 text-green-800'
+                              ? 'bg-emerald-100 text-emerald-800'
                               : 'bg-slate-100 text-slate-800'
                           }`}
                         >
