@@ -5,14 +5,29 @@ import {
   generateOrderWhatsAppMessage,
   generateWhatsAppLink,
   cleanWhatsAppNumber,
-  generateDeliveryRouteUrl,
-  generateLiveLocationMapUrl,
 } from '@/lib/whatsapp';
 import { findFallbackVariant, getShopSettings } from '@/lib/catalog';
-import { getDeliveryInfo, SHOP_LAT_DEFAULT, SHOP_LNG_DEFAULT } from '@/lib/delivery';
+import {
+  estimateServerDelivery,
+  SHOP_LAT_DEFAULT,
+  SHOP_LNG_DEFAULT,
+} from '@/lib/delivery';
+import { generateUniqueOrderCode } from '@/lib/orderCode';
+import { checkRateLimit, getClientIp } from '@/lib/rateLimit';
+
+export const dynamic = 'force-dynamic';
 
 export async function POST(request: Request) {
   try {
+    const ip = getClientIp(request);
+    const rate = checkRateLimit(`order-create:${ip}`, 20, 60_000);
+    if (!rate.allowed) {
+      return NextResponse.json(
+        { error: 'Too many requests. Please wait a minute and try again.' },
+        { status: 429, headers: { 'Retry-After': String(rate.retryAfterSeconds) } }
+      );
+    }
+
     const body = await request.json();
     const {
       customerName,
@@ -22,56 +37,67 @@ export async function POST(request: Request) {
       items,
       latitude,
       longitude,
-      liveLocationUrl,
+      deliveryBoyId,
+      overrideDeliveryCharge,
+      customDistanceKm,
     } = body;
 
-    // Validate customer info
-    if (!customerName || !customerName.trim()) {
-      return NextResponse.json({ error: 'Please enter your name.' }, { status: 400 });
+    if (!customerName || typeof customerName !== 'string' || !customerName.trim()) {
+      return NextResponse.json({ error: 'Customer name is required.' }, { status: 400 });
     }
 
-    const cleanPhone = customerPhone?.replace(/\D/g, '') || '';
+    const cleanPhone = String(customerPhone || '').replace(/\D/g, '').slice(-10);
     if (cleanPhone.length < 10) {
       return NextResponse.json(
-        { error: 'Please enter a valid 10-digit mobile number.' },
+        { error: 'Please enter a valid 10-digit phone number.' },
         { status: 400 }
       );
     }
 
-    if (!address || !address.trim()) {
+    if (!address || typeof address !== 'string' || !address.trim()) {
       return NextResponse.json(
-        { error: 'Please enter your delivery / shop pickup address.' },
+        { error: 'Delivery address is required.' },
         { status: 400 }
       );
     }
 
     if (!items || !Array.isArray(items) || items.length === 0) {
-      return NextResponse.json({ error: 'Your cart is empty.' }, { status: 400 });
+      return NextResponse.json({ error: 'Order must contain at least one item.' }, { status: 400 });
     }
 
-    // SERVER-SIDE PRICE AND STOCK VALIDATION
-    const variantIds = items.map((i: any) => i.variantId);
-    let dbVariants: any[] = [];
-    if (isDatabaseConfigured()) {
+    const admin = await getCurrentAdmin();
+
+    // Server-side price and availability lookup
+    const variantIds = items
+      .map((i: { variantId?: string }) => i.variantId)
+      .filter((id): id is string => typeof id === 'string');
+
+    let dbVariants: Array<{
+      id: string;
+      productId: string;
+      packSize: string;
+      price: number;
+      stockQuantity: number;
+      isAvailable: boolean;
+      product: { id: string; name: string; isActive: boolean };
+    }> = [];
+
+    if (isDatabaseConfigured() && variantIds.length > 0) {
       try {
         dbVariants = await prisma.productVariant.findMany({
-          where: {
-            id: { in: variantIds },
-          },
-          include: {
-            product: true,
-          },
+          where: { id: { in: variantIds } },
+          include: { product: true },
         });
       } catch (e) {
         if (process.env.NODE_ENV !== 'production') {
-          console.warn('Database query for variants failed, checking catalog defaults:', (e as any)?.message || e);
+          console.warn('Variant lookup failed, checking fallback catalog:', e);
         }
       }
     }
 
     const variantMap = new Map(dbVariants.map((v) => [v.id, v]));
 
-    let calculatedTotal = 0;
+    let subtotalAmount = 0;
     const verifiedOrderItems: Array<{
       variantId: string;
       productId: string;
@@ -84,9 +110,7 @@ export async function POST(request: Request) {
 
     for (const item of items) {
       let dbVariant = variantMap.get(item.variantId);
-
-      // If not in database, check fallback catalog
-      if (!dbVariant) {
+      if (!dbVariant && typeof item.variantId === 'string') {
         const fallback = findFallbackVariant(item.variantId);
         if (fallback) {
           dbVariant = {
@@ -94,33 +118,33 @@ export async function POST(request: Request) {
             productId: fallback.product.id,
             packSize: fallback.variant.packSize,
             price: fallback.variant.price,
-            stockQuantity: 999,
-            isAvailable: true,
+            stockQuantity: fallback.variant.stockQuantity,
+            isAvailable: fallback.variant.isAvailable,
             product: {
               id: fallback.product.id,
               name: fallback.product.name,
-              isActive: true,
+              isActive: fallback.product.isActive,
             },
-          } as any;
+          };
         }
       }
 
       if (!dbVariant) {
         return NextResponse.json(
-          { error: `A product variant in your cart no longer exists.` },
+          { error: 'One of the selected items is no longer available.' },
           { status: 400 }
         );
       }
 
-      if (!dbVariant.isAvailable || !dbVariant.product.isActive) {
+      if (!dbVariant.isAvailable || !dbVariant.product.isActive || dbVariant.price <= 0) {
         return NextResponse.json(
-          { error: `"${dbVariant.product.name} (${dbVariant.packSize})" is currently unavailable.` },
+          { error: `"${dbVariant.product.name} (${dbVariant.packSize})" cannot be ordered online right now.` },
           { status: 400 }
         );
       }
 
-      const requestedQty = parseInt(item.quantity, 10);
-      if (isNaN(requestedQty) || requestedQty <= 0) {
+      const requestedQty = parseInt(String(item.quantity), 10);
+      if (isNaN(requestedQty) || requestedQty <= 0 || requestedQty > 500) {
         return NextResponse.json(
           { error: `Invalid quantity for ${dbVariant.product.name}.` },
           { status: 400 }
@@ -129,16 +153,13 @@ export async function POST(request: Request) {
 
       if (dbVariant.stockQuantity < requestedQty) {
         return NextResponse.json(
-          {
-            error: `Not enough stock for "${dbVariant.product.name} (${dbVariant.packSize})". Available: ${dbVariant.stockQuantity}, Requested: ${requestedQty}.`,
-          },
+          { error: `"${dbVariant.product.name} (${dbVariant.packSize})" does not have enough stock.` },
           { status: 400 }
         );
       }
 
-      // Exact server-calculated line item total from price
       const lineTotal = dbVariant.price * requestedQty;
-      calculatedTotal += lineTotal;
+      subtotalAmount += lineTotal;
 
       verifiedOrderItems.push({
         variantId: dbVariant.id,
@@ -151,54 +172,89 @@ export async function POST(request: Request) {
       });
     }
 
-    // Check if order is a special function order
     const isFunctionOrder = Boolean(
-      (notes && notes.toLowerCase().includes('marriage')) ||
-        (notes && notes.toLowerCase().includes('function')) ||
-        (notes && notes.toLowerCase().includes('event')) ||
-        (notes && notes.toLowerCase().includes('party')) ||
-        verifiedOrderItems.some((i) =>
-          i.packSize.toLowerCase().includes('bucket') ||
-          i.packSize.toLowerCase().includes('10 kg') ||
-          i.packSize.toLowerCase().includes('20 kg') ||
-          i.quantity >= 5
+      (typeof notes === 'string' &&
+        /marriage|function|event|party|ceremony/i.test(notes)) ||
+        verifiedOrderItems.some(
+          (i) =>
+            /bucket|10\s*kg|20\s*kg/i.test(i.packSize) || i.quantity >= 5
         )
     );
 
-    // Compute shop live location from settings (or use default Gopuvanipalem coords)
     const settings = await getShopSettings();
-    const shopLat: number = (settings as any)?.shopLat ?? SHOP_LAT_DEFAULT;
-    const shopLng: number = (settings as any)?.shopLng ?? SHOP_LNG_DEFAULT;
+    const shopLat = settings.shopLat ?? SHOP_LAT_DEFAULT;
+    const shopLng = settings.shopLng ?? SHOP_LNG_DEFAULT;
 
-    // Compute delivery charge from GPS distance
-    const numLat = typeof latitude === 'number' && !isNaN(latitude) ? latitude : null;
-    const numLng = typeof longitude === 'number' && !isNaN(longitude) ? longitude : null;
-    const deliveryInfo =
-      numLat !== null && numLng !== null
-        ? getDeliveryInfo(numLat, numLng, shopLat, shopLng)
-        : null;
-    const deliveryCharge = deliveryInfo?.deliveryCharge ?? 0;
-    const grandTotal = calculatedTotal + deliveryCharge;
+    const numLat =
+      typeof latitude === 'number' && Number.isFinite(latitude) ? latitude : null;
+    const numLng =
+      typeof longitude === 'number' && Number.isFinite(longitude) ? longitude : null;
 
-    // Create Order and OrderItems in database transaction & decrement stock (with safe fallback)
-    let createdOrder: any = null;
+    // Server-side distance and delivery charge calculation
+    const estimate = await estimateServerDelivery({
+      shopLat,
+      shopLng,
+      customerLat: numLat,
+      customerLng: numLng,
+      customerAddress: address.trim(),
+      customerPhone: cleanPhone,
+      config: {
+        freeDeliveryKm: settings.freeDeliveryKm ?? 1,
+        perKmRate: settings.perKmRate ?? 8,
+        minDeliveryCharge: settings.minDeliveryCharge ?? 10,
+        maxDeliveryKm: settings.maxDeliveryKm ?? 10,
+        repeatFreeZoneCharge: settings.repeatFreeZoneCharge ?? 0,
+      },
+    });
+
+    let finalDistanceKm: number | null =
+      admin && typeof customDistanceKm === 'number' && Number.isFinite(customDistanceKm)
+        ? customDistanceKm
+        : estimate.distanceKm;
+
+    let finalDeliveryCharge: number = estimate.deliveryCharge ?? 0;
+    let deliveryChargeOverridden = false;
+
+    if (
+      admin &&
+      typeof overrideDeliveryCharge === 'number' &&
+      Number.isFinite(overrideDeliveryCharge) &&
+      overrideDeliveryCharge >= 0
+    ) {
+      finalDeliveryCharge = overrideDeliveryCharge;
+      deliveryChargeOverridden = true;
+    }
+
+    const grandTotal = subtotalAmount + finalDeliveryCharge;
+    const orderCode = await generateUniqueOrderCode();
+    const now = new Date();
+
+    let createdOrder: Record<string, unknown> | null = null;
+
     if (isDatabaseConfigured()) {
       try {
         createdOrder = await prisma.$transaction(async (tx) => {
           const order = await tx.order.create({
             data: {
+              orderCode,
               customerName: customerName.trim(),
               customerPhone: cleanPhone,
               address: address.trim(),
-              notes: notes?.trim() || null,
+              notes: typeof notes === 'string' && notes.trim() ? notes.trim() : null,
+              subtotalAmount,
+              distanceKm: finalDistanceKm,
+              deliveryCharge: finalDeliveryCharge,
+              deliveryChargeOverridden,
+              isFirstOrder: estimate.isFirstOrder,
               totalAmount: grandTotal,
-              deliveryCharge,
               customerLat: numLat,
               customerLng: numLng,
               shopLat,
               shopLng,
-              status: 'Pending',
+              status: 'Placed',
+              placedAt: now,
               isFunctionOrder,
+              deliveryBoyId: admin && typeof deliveryBoyId === 'string' && deliveryBoyId ? deliveryBoyId : null,
               items: {
                 create: verifiedOrderItems.map((vi) => ({
                   productId: vi.productId.startsWith('prod-') ? null : vi.productId,
@@ -213,26 +269,18 @@ export async function POST(request: Request) {
             },
             include: {
               items: true,
+              deliveryBoy: {
+                select: { id: true, name: true, phone: true },
+              },
             },
           });
 
-          // Reduce stock for ordered variants
           for (const vi of verifiedOrderItems) {
             if (!vi.variantId.startsWith('var-')) {
-              try {
-                await tx.productVariant.update({
-                  where: { id: vi.variantId },
-                  data: {
-                    stockQuantity: {
-                      decrement: vi.quantity,
-                    },
-                  },
-                });
-              } catch (stockErr) {
-                if (process.env.NODE_ENV !== 'production') {
-                  console.warn('Stock decrement skipped for variant:', vi.variantId);
-                }
-              }
+              await tx.productVariant.updateMany({
+                where: { id: vi.variantId, stockQuantity: { gte: vi.quantity } },
+                data: { stockQuantity: { decrement: vi.quantity } },
+              });
             }
           }
 
@@ -240,62 +288,60 @@ export async function POST(request: Request) {
         });
       } catch (dbErr) {
         if (process.env.NODE_ENV !== 'production') {
-          console.warn('Database write failed during order creation, using direct order reference:', dbErr);
+          console.warn('Database write skipped during order creation:', dbErr);
         }
       }
     }
 
     if (!createdOrder) {
       createdOrder = {
-        id: 'VM' + Math.floor(100000 + Math.random() * 900000).toString(),
+        id: orderCode,
+        orderCode,
         customerName: customerName.trim(),
         customerPhone: cleanPhone,
         address: address.trim(),
-        notes: notes?.trim() || null,
+        notes: typeof notes === 'string' && notes.trim() ? notes.trim() : null,
+        subtotalAmount,
+        distanceKm: finalDistanceKm,
+        deliveryCharge: finalDeliveryCharge,
+        isFirstOrder: estimate.isFirstOrder,
         totalAmount: grandTotal,
-        deliveryCharge,
-        customerLat: numLat,
-        customerLng: numLng,
-        shopLat,
-        shopLng,
+        status: 'Placed',
+        placedAt: now.toISOString(),
+        items: verifiedOrderItems,
       };
     }
 
-    // Retrieve shop settings safely for configured WhatsApp number
+    const originHeader = request.headers.get('origin');
+    const hostHeader = request.headers.get('host');
+    const baseUrl =
+      originHeader ||
+      (hostHeader ? `https://${hostHeader}` : process.env.NEXT_PUBLIC_SITE_URL || '');
+    const trackingUrl = baseUrl
+      ? `${baseUrl.replace(/\/$/, '')}/track/${orderCode}`
+      : `/track/${orderCode}`;
+
     const targetWhatsAppNumber = cleanWhatsAppNumber(
-      settings?.whatsappNumber || process.env.SHOP_WHATSAPP_NUMBER || '917995597719'
+      settings.whatsappNumber || process.env.SHOP_WHATSAPP_NUMBER || '917995597719'
     );
 
-    // Compute live location and delivery boy navigation route from Vani Milk Center
-    const origin =
-      request.headers.get('origin') ||
-      (request.headers.get('host') ? `http://${request.headers.get('host')}` : '');
-    const trackingUrl = origin ? `${origin}/track/${createdOrder.id}` : `/track/${createdOrder.id}`;
-
-    const customerLiveMapUrl =
-      liveLocationUrl || (numLat && numLng ? generateLiveLocationMapUrl(numLat, numLng) : null);
-    const deliveryRouteUrl = generateDeliveryRouteUrl(createdOrder.address, numLat, numLng, shopLat, shopLng);
-    const shopLiveMapUrl = `https://maps.google.com/?q=${shopLat},${shopLng}`;
-
-    // Format WhatsApp message with live location, delivery route and delivery charge
-    const deliveryChargeNote = deliveryInfo
-      ? deliveryInfo.isFreeDelivery
-        ? `\n🎁 *Delivery Charge:* FREE (within ${deliveryInfo.distanceKm.toFixed(1)} km of shop)`
-        : `\n🚚 *Delivery Charge:* ₹${deliveryCharge} (${deliveryInfo.distanceKm.toFixed(1)} km: 10km free + ${(deliveryInfo.distanceKm - 10).toFixed(1)}km at ₹10 per 15km)`
-      : '';
-
     const whatsAppMessage = generateOrderWhatsAppMessage({
-      orderId: createdOrder.id,
-      customerName: createdOrder.customerName,
-      customerPhone: createdOrder.customerPhone,
-      address: createdOrder.address,
+      orderCode,
+      customerName: customerName.trim(),
+      customerPhone: cleanPhone,
+      address: address.trim(),
       items: verifiedOrderItems,
+      subtotalAmount,
+      deliveryCharge:
+        estimate.status === 'unavailable' && !deliveryChargeOverridden
+          ? null
+          : finalDeliveryCharge,
+      distanceKm: finalDistanceKm,
+      isFirstOrder: estimate.isFirstOrder,
       totalAmount: grandTotal,
-      notes: deliveryChargeNote + (createdOrder.notes ? `\n📝 Notes: ${createdOrder.notes}` : ''),
+      notes: typeof notes === 'string' ? notes.trim() : null,
       latitude: numLat,
       longitude: numLng,
-      liveLocationUrl: customerLiveMapUrl,
-      deliveryRouteUrl,
       trackingUrl,
     });
 
@@ -305,30 +351,25 @@ export async function POST(request: Request) {
       {
         message: 'Order created successfully',
         order: createdOrder,
+        orderCode,
+        trackingUrl,
         whatsAppLink,
         whatsAppMessage,
-        shopWhatsAppNumber: targetWhatsAppNumber,
-        deliveryRouteUrl,
-        liveLocationUrl: customerLiveMapUrl,
-        shopLiveMapUrl,
-        trackingUrl,
-        deliveryCharge,
-        deliveryInfo: deliveryInfo
-          ? {
-              distanceKm: deliveryInfo.distanceKm,
-              isFreeDelivery: deliveryInfo.isFreeDelivery,
-              label: deliveryInfo.label,
-              breakdown: deliveryInfo.breakdown,
-            }
-          : null,
-        subtotal: calculatedTotal,
+        subtotal: subtotalAmount,
+        distanceKm: finalDistanceKm,
+        deliveryCharge:
+          estimate.status === 'unavailable' && !deliveryChargeOverridden
+            ? null
+            : finalDeliveryCharge,
+        deliveryStatus: estimate.status,
+        isFirstOrder: estimate.isFirstOrder,
         grandTotal,
       },
       { status: 201 }
     );
   } catch (error) {
     if (process.env.NODE_ENV !== 'production') {
-      console.error('Checkout error:', error);
+      console.error('Order creation error:', error);
     }
     return NextResponse.json(
       { error: 'Failed to process order. Please try again.' },
@@ -353,7 +394,7 @@ export async function GET(request: Request) {
     const isFunctionOnly = searchParams.get('function') === 'true';
     const search = searchParams.get('search');
 
-    const whereClause: any = {};
+    const whereClause: Record<string, unknown> = {};
     if (status && status !== 'all') {
       whereClause.status = status;
     }
@@ -363,6 +404,7 @@ export async function GET(request: Request) {
     if (search && search.trim()) {
       const q = search.trim();
       whereClause.OR = [
+        { orderCode: { contains: q, mode: 'insensitive' } },
         { customerName: { contains: q, mode: 'insensitive' } },
         { customerPhone: { contains: q, mode: 'insensitive' } },
         { address: { contains: q, mode: 'insensitive' } },
@@ -374,13 +416,16 @@ export async function GET(request: Request) {
       where: whereClause,
       include: {
         items: true,
+        deliveryBoy: {
+          select: { id: true, name: true, phone: true },
+        },
       },
       orderBy: { createdAt: 'desc' },
     });
 
     return NextResponse.json({ orders });
   } catch (error) {
-    console.warn('Error fetching orders from DB, returning empty list:', (error as any)?.message || error);
+    console.warn('Error fetching orders:', (error as Error)?.message || error);
     return NextResponse.json({ orders: [] });
   }
 }

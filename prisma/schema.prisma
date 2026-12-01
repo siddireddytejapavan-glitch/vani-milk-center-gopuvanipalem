@@ -61,27 +61,58 @@ model ProductVariant {
   @@index([productId])
 }
 
-model Order {
-  id              String      @id @default(cuid())
-  customerName    String
-  customerPhone   String
-  address         String
-  notes           String?
-  totalAmount     Float
-  deliveryCharge  Float       @default(0)
-  customerLat     Float?
-  customerLng     Float?
-  shopLat         Float?
-  shopLng         Float?
-  deliveryLat     Float?
-  deliveryLng     Float?
-  deliveryUpdatedAt DateTime?
-  status          String      @default("Pending") // Pending, Confirmed, Preparing, Ready, Delivered, Cancelled
-  isFunctionOrder Boolean     @default(false)
-  items           OrderItem[]
-  createdAt       DateTime    @default(now())
-  updatedAt       DateTime    @updatedAt
+model DeliveryBoy {
+  id             String    @id @default(cuid())
+  name           String
+  phone          String
+  tokenCode      String?   @unique
+  tokenActive    Boolean   @default(true)
+  tokenCreatedAt DateTime?
+  isActive       Boolean   @default(true)
+  orders         Order[]
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
 
+  @@index([tokenCode])
+  @@index([isActive])
+}
+
+model Order {
+  id                       String       @id @default(cuid())
+  orderCode                String       @unique
+  customerName             String
+  customerPhone            String
+  address                  String
+  notes                    String?
+  subtotalAmount           Float        @default(0)
+  distanceKm               Float?
+  deliveryCharge           Float        @default(0)
+  deliveryChargeOverridden Boolean      @default(false)
+  isFirstOrder             Boolean      @default(true)
+  totalAmount              Float
+  customerLat              Float?
+  customerLng              Float?
+  shopLat                  Float?
+  shopLng                  Float?
+  deliveryLat              Float?
+  deliveryLng              Float?
+  deliveryUpdatedAt        DateTime?
+  status                   String       @default("Placed") // Placed, Packed, Out for delivery, Delivered, Cancelled
+  placedAt                 DateTime     @default(now())
+  packedAt                 DateTime?
+  outForDeliveryAt         DateTime?
+  deliveredAt              DateTime?
+  cancelledAt              DateTime?
+  isFunctionOrder          Boolean      @default(false)
+  deliveryBoyId            String?
+  deliveryBoy              DeliveryBoy? @relation(fields: [deliveryBoyId], references: [id], onDelete: SetNull)
+  items                    OrderItem[]
+  createdAt                DateTime     @default(now())
+  updatedAt                DateTime     @updatedAt
+
+  @@index([orderCode])
+  @@index([customerPhone])
+  @@index([deliveryBoyId])
   @@index([status])
   @@index([createdAt])
 }
@@ -104,17 +135,28 @@ model OrderItem {
 }
 
 model ShopSettings {
-  id               String   @id @default("default-settings")
-  shopName         String   @default("VANI MILK CENTER, GOPIVANIPALEM")
-  phone            String   @default("7995597719")
-  whatsappNumber   String   @default("917995597719")
-  address          String   @default("Gopivanipalem, Andhra Pradesh")
-  openingHours     String   @default("Morning 5:00 AM - Evening 10:00 PM")
-  googleMapsUrl    String   @default("https://maps.google.com/?q=Gopivanipalem")
-  logoUrl          String   @default("/images/shop-logo.svg")
-  aboutDescription String   @default("Welcome to Vani Milk Center, Gopivanipalem. We provide 100% pure & natural, hygienically processed milk, curd, ghee, paneer, buttermilk, and lassi for daily families, functions, and bulk catering orders.")
-  bannerText       String   @default("100% Pure & Natural Milk Products | Healthy Life Happy Life | Home Delivery: 7995597719")
-  shopLat          Float    @default(16.4307)  // Gopuvanipalem default lat
-  shopLng          Float    @default(81.1167)  // Gopuvanipalem default lng
-  updatedAt        DateTime @updatedAt
+  id                   String   @id @default("default-settings")
+  shopName             String   @default("Vani Milk Center, Gopuvanipalem")
+  phone                String   @default("7995597719")
+  whatsappNumber       String   @default("917995597719")
+  address              String   @default("Main Road, Gopuvanipalem, Andhra Pradesh 521002 (Plus Code: 659J+CX2)")
+  landmark             String   @default("Main Road, Near Village Center, Gopuvanipalem")
+  openingHours         String   @default("5:00 AM – 10:00 PM")
+  openHour             Int      @default(5)
+  closeHour            Int      @default(22)
+  googleMapsUrl        String   @default("https://www.google.com/maps/search/?api=1&query=659J%2BCX2+Vani+milk%2C+Gopuvanipalem%2C+Andhra+Pradesh+521002")
+  googleReviewUrl      String   @default("https://www.google.com/maps/search/?api=1&query=659J%2BCX2+Vani+milk%2C+Gopuvanipalem%2C+Andhra+Pradesh+521002")
+  logoUrl              String   @default("/images/shop-logo.svg")
+  aboutDescription     String   @default("Family-run dairy in Gopuvanipalem serving pure cow and buffalo milk, thick set curd, and function curd buckets every day.")
+  bannerText           String   @default("Fresh milk and curd, every day")
+  todayMilkPrice       Float    @default(70)
+  todayCurdPrice       Float    @default(70)
+  shopLat              Float    @default(16.4307)
+  shopLng              Float    @default(81.1167)
+  freeDeliveryKm       Float    @default(1)
+  perKmRate            Float    @default(8)
+  minDeliveryCharge    Float    @default(10)
+  maxDeliveryKm        Float    @default(10)
+  repeatFreeZoneCharge Float    @default(0)
+  updatedAt            DateTime @updatedAt
 }

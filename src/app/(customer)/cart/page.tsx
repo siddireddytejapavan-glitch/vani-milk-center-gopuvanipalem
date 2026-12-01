@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import {
@@ -13,157 +13,164 @@ import {
   CheckCircle2,
   AlertCircle,
   Loader2,
-  Sparkles,
+  Navigation,
+  Truck,
   Phone,
   MapPin,
-  User,
-  FileText,
-  Navigation,
-  ExternalLink,
-  Check,
-  Truck,
-  Info,
 } from 'lucide-react';
 import Navbar from '@/components/customer/Navbar';
 import Footer from '@/components/customer/Footer';
 import FloatingWhatsApp from '@/components/customer/FloatingWhatsApp';
+import MobileBottomBar from '@/components/customer/MobileBottomBar';
 import { useCart } from '@/context/CartContext';
 import { useShopSettings } from '@/context/ShopSettingsContext';
 import { useLanguage } from '@/context/LanguageContext';
 import { formatINR } from '@/lib/utils';
-import { generateDeliveryRouteUrl } from '@/lib/whatsapp';
-import { getDeliveryInfo, SHOP_LAT_DEFAULT, SHOP_LNG_DEFAULT } from '@/lib/delivery';
+
+interface EstimateState {
+  status: 'ok' | 'out_of_range' | 'unavailable';
+  distanceKm: number | null;
+  deliveryCharge: number | null;
+  isFirstOrder: boolean;
+  isFreeDelivery: boolean;
+  outOfRange: boolean;
+  reasonKey: string;
+}
 
 export default function CartCheckoutPage() {
-  const { items, updateQuantity, removeItem, clearCart, totalAmount, totalItems } = useCart();
+  const { items, updateQuantity, removeItem, clearCart, totalAmount, totalItems } =
+    useCart();
   const { settings } = useShopSettings();
   const { t } = useLanguage();
 
-  // Form State
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
   const [address, setAddress] = useState('');
   const [notes, setNotes] = useState('');
 
-  // GPS Live Location State
   const [isLocating, setIsLocating] = useState(false);
-  const [gpsLocation, setGpsLocation] = useState<{
-    lat: number;
-    lng: number;
-    accuracy: number;
-    url: string;
-  } | null>(null);
-  const [locationStatus, setLocationStatus] = useState<string | null>(null);
+  const [gpsLocation, setGpsLocation] = useState<{ lat: number; lng: number } | null>(
+    null
+  );
+  const [pinInput, setPinInput] = useState('');
+  const [locationMessage, setLocationMessage] = useState('');
 
-  // Delivery charge computed from GPS (client-side preview)
-  const [deliveryPreview, setDeliveryPreview] = useState<{
-    distanceKm: number;
-    deliveryCharge: number;
-    isFreeDelivery: boolean;
-    label: string;
-  } | null>(null);
+  const [estimate, setEstimate] = useState<EstimateState | null>(null);
+  const [isEstimating, setIsEstimating] = useState(false);
 
-  // UI States
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [completedOrder, setCompletedOrder] = useState<{
-    orderId: string;
+    orderCode: string;
     whatsAppLink: string;
     whatsAppMessage: string;
-    totalAmount: number;
     subtotal: number;
-    deliveryCharge: number;
-    deliveryRouteUrl?: string;
-    liveLocationUrl?: string;
-    shopLiveMapUrl?: string;
-    address: string;
-    customerName: string;
-    deliveryInfo?: {
-      distanceKm: number;
-      isFreeDelivery: boolean;
-      label: string;
-    } | null;
+    distanceKm: number | null;
+    deliveryCharge: number | null;
+    grandTotal: number;
+    isFirstOrder: boolean;
   } | null>(null);
 
-  // Geolocation detection handler
-  const handleDetectLocation = () => {
+  const runEstimate = useCallback(
+    async (addr: string, coords: { lat: number; lng: number } | null, phone: string) => {
+      if (!addr.trim() && !coords) {
+        setEstimate(null);
+        return;
+      }
+      setIsEstimating(true);
+      try {
+        const res = await fetch('/api/delivery/estimate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            address: addr.trim(),
+            latitude: coords?.lat ?? null,
+            longitude: coords?.lng ?? null,
+            phone: phone.replace(/\D/g, ''),
+          }),
+        });
+        if (res.ok) {
+          const data: EstimateState = await res.json();
+          setEstimate(data);
+        }
+      } catch {
+        // Keep graceful fallback
+      } finally {
+        setIsEstimating(false);
+      }
+    },
+    []
+  );
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      if (address.trim().length >= 4 || gpsLocation) {
+        runEstimate(address, gpsLocation, customerPhone);
+      }
+    }, 600);
+    return () => clearTimeout(timer);
+  }, [address, gpsLocation, customerPhone, runEstimate]);
+
+  const handleUseMyLocation = () => {
     if (typeof window === 'undefined' || !navigator.geolocation) {
-      setLocationStatus('Geolocation is not supported by your browser.');
+      setLocationMessage(t('cart.locationFailed'));
       return;
     }
-
     setIsLocating(true);
-    setLocationStatus('Detecting your live GPS coordinates...');
+    setLocationMessage(t('cart.locating'));
 
     navigator.geolocation.getCurrentPosition(
-      (position) => {
-        const lat = position.coords.latitude;
-        const lng = position.coords.longitude;
-        const accuracy = position.coords.accuracy;
-        const mapUrl = `https://maps.google.com/?q=${lat},${lng}`;
-
-        setGpsLocation({ lat, lng, accuracy, url: mapUrl });
+      (pos) => {
+        const lat = Number(pos.coords.latitude.toFixed(6));
+        const lng = Number(pos.coords.longitude.toFixed(6));
+        setGpsLocation({ lat, lng });
+        setPinInput(`${lat}, ${lng}`);
+        setLocationMessage(t('cart.locationCaptured'));
         setIsLocating(false);
-
-        // Compute delivery charge client-side using live shop coordinates
-        const currentShopLat = (settings as any)?.shopLat ?? SHOP_LAT_DEFAULT;
-        const currentShopLng = (settings as any)?.shopLng ?? SHOP_LNG_DEFAULT;
-        const info = getDeliveryInfo(lat, lng, currentShopLat, currentShopLng);
-        setDeliveryPreview(info);
-
-        const chargeNote = info.isFreeDelivery
-          ? ' 🎁 FREE Delivery!'
-          : ` 🚚 +₹${info.deliveryCharge} delivery`;
-        setLocationStatus(`Live GPS captured (±${Math.round(accuracy)}m) — ${info.distanceKm.toFixed(1)} km from shop.${chargeNote}`);
-
-        const locationTag = `[📍 GPS: ${lat.toFixed(5)}, ${lng.toFixed(5)}]`;
-        if (!address.trim()) {
-          setAddress(`Live Location: ${locationTag}`);
-        } else if (!address.includes(locationTag)) {
-          setAddress((prev) => `${prev.trim()}\n${locationTag}`);
-        }
       },
-      (error) => {
+      () => {
         setIsLocating(false);
-        if (error.code === error.PERMISSION_DENIED) {
-          setLocationStatus('Location permission denied. Please enable GPS permissions or enter your address manually.');
-        } else {
-          setLocationStatus('Unable to retrieve GPS location. Please enter your address manually.');
-        }
+        setLocationMessage(t('cart.locationFailed'));
       },
       { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
     );
+  };
+
+  const handlePinInputChange = (val: string) => {
+    setPinInput(val);
+    const match = val.match(/(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)/);
+    if (match) {
+      const lat = parseFloat(match[1]);
+      const lng = parseFloat(match[2]);
+      if (!isNaN(lat) && !isNaN(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180) {
+        setGpsLocation({ lat, lng });
+      }
+    } else if (!val.trim()) {
+      setGpsLocation(null);
+    }
   };
 
   const handleSubmitOrder = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage('');
 
-    if (items.length === 0) {
-      setErrorMessage('Your cart is empty. Please add dairy products before submitting.');
-      return;
-    }
-
+    if (items.length === 0) return;
     if (!customerName.trim()) {
-      setErrorMessage('Please enter your name.');
+      setErrorMessage(t('cart.errName'));
       return;
     }
-
     const cleanPhone = customerPhone.replace(/\D/g, '');
     if (cleanPhone.length < 10) {
-      setErrorMessage('Please enter a valid 10-digit mobile number.');
+      setErrorMessage(t('cart.errPhone'));
       return;
     }
-
     if (!address.trim()) {
-      setErrorMessage('Please enter your delivery or shop pickup address.');
+      setErrorMessage(t('cart.errAddress'));
       return;
     }
 
     setIsSubmitting(true);
-
     try {
-      // POST to backend API for server-side verification of prices, stock, and route generation
       const response = await fetch('/api/orders', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -174,7 +181,6 @@ export default function CartCheckoutPage() {
           notes: notes.trim() || undefined,
           latitude: gpsLocation?.lat,
           longitude: gpsLocation?.lng,
-          liveLocationUrl: gpsLocation?.url,
           items: items.map((i) => ({
             variantId: i.variantId,
             productId: i.productId,
@@ -184,69 +190,56 @@ export default function CartCheckoutPage() {
       });
 
       const data = await response.json();
-
       if (!response.ok) {
         throw new Error(data.error || 'Failed to place order.');
       }
 
-      // Order created successfully on server
       setCompletedOrder({
-        orderId: data.order.id,
+        orderCode: data.orderCode,
         whatsAppLink: data.whatsAppLink,
         whatsAppMessage: data.whatsAppMessage,
-        totalAmount: data.grandTotal ?? data.order.totalAmount,
-        subtotal: data.subtotal ?? data.order.totalAmount,
-        deliveryCharge: data.deliveryCharge ?? 0,
-        deliveryRouteUrl: data.deliveryRouteUrl || generateDeliveryRouteUrl(address.trim(), gpsLocation?.lat, gpsLocation?.lng),
-        liveLocationUrl: data.liveLocationUrl || gpsLocation?.url,
-        shopLiveMapUrl: data.shopLiveMapUrl,
-        deliveryInfo: data.deliveryInfo ?? null,
-        address: address.trim(),
-        customerName: customerName.trim(),
+        subtotal: data.subtotal,
+        distanceKm: data.distanceKm,
+        deliveryCharge: data.deliveryCharge,
+        grandTotal: data.grandTotal,
+        isFirstOrder: data.isFirstOrder,
       });
 
-      // Clear the local shopping cart
       clearCart();
-
-      // Open WhatsApp automatically in new tab
       if (data.whatsAppLink) {
-        window.open(data.whatsAppLink, '_blank');
+        window.open(data.whatsAppLink, '_blank', 'noopener,noreferrer');
       }
-    } catch (err: any) {
-      setErrorMessage(err.message || 'Something went wrong. Please try again.');
+    } catch (err: unknown) {
+      setErrorMessage(err instanceof Error ? err.message : 'Something went wrong.');
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  const deliveryDestination =
-    (gpsLocation ? `${gpsLocation.lat},${gpsLocation.lng}` : null) ||
-    completedOrder?.address ||
-    'Gopuvanipalem, Andhra Pradesh';
-
-  const embedRouteUrl = `https://maps.google.com/maps?saddr=659J%2BCX2+Vani+milk,+Gopuvanipalem,+Andhra+Pradesh+521002&daddr=${encodeURIComponent(
-    deliveryDestination
-  )}&output=embed`;
+  const previewDeliveryCharge =
+    estimate?.status === 'ok' && typeof estimate.deliveryCharge === 'number'
+      ? estimate.deliveryCharge
+      : 0;
+  const previewTotal = totalAmount + previewDeliveryCharge;
 
   return (
-    <div className="min-h-screen flex flex-col bg-transparent">
+    <div className="min-h-screen flex flex-col bg-white">
       <Navbar />
       <FloatingWhatsApp />
 
-      <main className="flex-1 py-12">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          {/* Header */}
-          <div className="mb-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <main className="flex-1 py-8 sm:py-12">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <Link
                 href="/products"
-                className="inline-flex items-center gap-1.5 text-xs font-bold text-sky-600 hover:text-sky-800 transition-colors mb-2"
+                className="inline-flex items-center gap-1.5 text-sm font-bold text-[#1E5FA8] hover:underline mb-2"
               >
-                <ArrowLeft className="w-3.5 h-3.5" />
-                <span>Continue Shopping Dairy Products</span>
+                <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+                <span>{t('cart.continueShopping')}</span>
               </Link>
-              <h1 className="text-3xl sm:text-4xl font-black text-slate-900 tracking-tight">
-                Review Order &amp; WhatsApp Checkout
+              <h1 className="text-2xl sm:text-3xl font-extrabold text-[#1E5FA8]">
+                {t('cart.title')}
               </h1>
             </div>
 
@@ -254,285 +247,161 @@ export default function CartCheckoutPage() {
               <button
                 type="button"
                 onClick={clearCart}
-                className="text-xs font-semibold text-rose-600 hover:text-rose-700 hover:underline self-start sm:self-auto cursor-pointer"
+                className="text-xs font-bold text-rose-600 hover:underline self-start sm:self-auto cursor-pointer"
               >
-                Clear entire cart
+                {t('cart.clear')}
               </button>
             )}
           </div>
 
-          {/* Success State Screen with Live Delivery Route & Order Tracking */}
           {completedOrder ? (
-            <div className="bg-white rounded-3xl border border-emerald-200 shadow-xl p-6 sm:p-10 max-w-3xl mx-auto text-center space-y-6">
-              <div className="w-16 h-16 sm:w-20 sm:h-20 bg-emerald-100 rounded-full flex items-center justify-center mx-auto text-emerald-600">
-                <CheckCircle2 className="w-10 h-10 sm:w-12 sm:h-12" />
+            <div className="bg-[#FFF8E7] rounded-3xl border border-amber-200 p-6 sm:p-10 max-w-2xl mx-auto space-y-6 text-center">
+              <div className="w-16 h-16 rounded-full bg-[#E9F7EF] text-[#2E9E5B] flex items-center justify-center mx-auto">
+                <CheckCircle2 className="w-10 h-10" aria-hidden="true" />
               </div>
 
-              <div>
-                <span className="text-xs font-black uppercase tracking-widest text-emerald-700 bg-emerald-50 px-3 py-1 rounded-full border border-emerald-200">
-                  Order Successfully Verified &amp; Created
-                </span>
-                <h2 className="text-2xl sm:text-3xl font-black text-slate-900 mt-3">
-                  Your Order is Ready to Send on WhatsApp!
+              <div className="space-y-1">
+                <h2 className="text-xl sm:text-2xl font-extrabold text-[#1F2933]">
+                  {t('cart.orderReadyTitle')}
                 </h2>
-                <p className="text-slate-600 text-sm mt-2">
-                  Order Ref: <span className="font-mono font-bold text-slate-900">#{completedOrder.orderId.slice(-6).toUpperCase()}</span> • Total: <span className="font-extrabold text-emerald-700">{formatINR(completedOrder.totalAmount)}</span>
+                <p className="text-sm font-bold text-[#1E5FA8]">
+                  {t('cart.orderRef')}: {completedOrder.orderCode}
                 </p>
               </div>
 
-              {/* Delivery Charge Breakdown Card */}
-              {completedOrder.deliveryInfo && (
-                <div className={`rounded-2xl p-4 border text-left text-sm ${completedOrder.deliveryInfo.isFreeDelivery ? 'bg-emerald-50 border-emerald-200' : 'bg-amber-50 border-amber-200'}`}>
-                  <div className="flex items-center gap-2 mb-2">
-                    <Truck className={`w-4 h-4 ${completedOrder.deliveryInfo.isFreeDelivery ? 'text-emerald-600' : 'text-amber-600'}`} />
-                    <span className={`font-extrabold text-xs uppercase tracking-wide ${completedOrder.deliveryInfo.isFreeDelivery ? 'text-emerald-700' : 'text-amber-700'}`}>
-                      Delivery Charge Summary
+              <div className="bg-white rounded-2xl border border-amber-200 p-4 text-left text-sm space-y-2">
+                <div className="flex justify-between">
+                  <span className="text-[#1F2933]/75">{t('cart.subtotal')}</span>
+                  <span className="font-bold">{formatINR(completedOrder.subtotal)}</span>
+                </div>
+                {completedOrder.distanceKm !== null && (
+                  <div className="flex justify-between">
+                    <span className="text-[#1F2933]/75">{t('track.distance')}</span>
+                    <span className="font-bold">
+                      {completedOrder.distanceKm.toFixed(1)} km {t('cart.distanceFromShop')}
                     </span>
                   </div>
-                  <div className="space-y-1 text-xs">
-                    <div className="flex justify-between">
-                      <span className="text-slate-600">Products Subtotal:</span>
-                      <span className="font-bold">{formatINR((completedOrder as any).subtotal ?? completedOrder.totalAmount)}</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-slate-600">Delivery ({completedOrder.deliveryInfo.distanceKm.toFixed(1)} km):</span>
-                      <span className={`font-extrabold ${completedOrder.deliveryInfo.isFreeDelivery ? 'text-emerald-700' : 'text-amber-700'}`}>
-                        {completedOrder.deliveryInfo.isFreeDelivery ? '🎁 FREE' : formatINR((completedOrder as any).deliveryCharge ?? 0)}
-                      </span>
-                    </div>
-                    <div className="flex justify-between pt-1 border-t border-slate-200 font-black">
-                      <span>Grand Total:</span>
-                      <span className="text-sky-700 text-base">{formatINR(completedOrder.totalAmount)}</span>
-                    </div>
-                    <p className="text-[10px] text-slate-500 pt-1">
-                      {completedOrder.deliveryInfo.isFreeDelivery
-                        ? '✓ Within 10 km of shop — FREE delivery zone'
-                        : `10 km free + ${(completedOrder.deliveryInfo.distanceKm - 10).toFixed(1)} km extra (${Math.ceil((completedOrder.deliveryInfo.distanceKm - 10) / 15)} slab × ₹10/15km) = ₹${(completedOrder as any).deliveryCharge}`}
-                    </p>
-                  </div>
+                )}
+                <div className="flex justify-between">
+                  <span className="text-[#1F2933]/75">{t('cart.deliveryCharge')}</span>
+                  <span className="font-bold text-[#2E9E5B]">
+                    {completedOrder.deliveryCharge === null
+                      ? t('cart.deliveryTbd')
+                      : completedOrder.deliveryCharge === 0
+                      ? completedOrder.isFirstOrder
+                        ? t('cart.freeFirstOrder')
+                        : t('common.free')
+                      : formatINR(completedOrder.deliveryCharge)}
+                  </span>
                 </div>
-              )}
-
-              {/* Delivery Boy Navigation & Order Tracking Card */}
-              <div className="bg-slate-50 rounded-2xl p-5 sm:p-6 border border-slate-200 text-left space-y-4">
-                <div className="flex items-center justify-between flex-wrap gap-2 pb-3 border-b border-slate-200">
-                  <div className="flex items-center gap-2">
-                    <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
-                    <h3 className="font-extrabold text-sm sm:text-base text-slate-900">
-                      🛵 Live Delivery Route from Shop
-                    </h3>
-                  </div>
-                  {completedOrder.deliveryRouteUrl && (
-                    <a
-                      href={completedOrder.deliveryRouteUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-bold text-xs shadow-xs transition-colors"
-                    >
-                      <Navigation className="w-3.5 h-3.5" />
-                      <span>Open Turn-by-Turn Route</span>
-                    </a>
-                  )}
-                </div>
-
-                {/* Origin to Destination badges */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                  <div className="p-3 rounded-xl bg-white border border-slate-200">
-                    <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block mb-1">
-                      Shop Origin (Pickup)
-                    </span>
-                    <p className="font-extrabold text-slate-800">Vani Milk Center</p>
-                    <p className="text-slate-500 text-[11px] mt-0.5">
-                      659J+CX2, Gopuvanipalem, AP 521002
-                    </p>
-                  </div>
-                  <div className="p-3 rounded-xl bg-white border border-slate-200">
-                    <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block mb-1">
-                      Customer Delivery Location
-                    </span>
-                    <p className="font-extrabold text-slate-800">{completedOrder.customerName}</p>
-                    <p className="text-slate-500 text-[11px] mt-0.5 truncate">
-                      {completedOrder.address}
-                    </p>
-                    {completedOrder.liveLocationUrl && (
-                      <a
-                        href={completedOrder.liveLocationUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 text-[11px] text-sky-600 hover:underline font-bold mt-1"
-                      >
-                        <MapPin className="w-3 h-3" />
-                        <span>Live GPS Pin Active</span>
-                      </a>
-                    )}
-                  </div>
-                </div>
-
-                {/* Embedded Interactive Route Map */}
-                <div className="relative w-full h-64 sm:h-72 rounded-2xl overflow-hidden border border-slate-200 shadow-inner bg-slate-100">
-                  <iframe
-                    title="Delivery Route from Vani Milk Center"
-                    src={embedRouteUrl}
-                    width="100%"
-                    height="100%"
-                    className="w-full h-full border-0"
-                    allowFullScreen
-                    loading="lazy"
-                  />
-                </div>
-
-                {/* 4-Step Order Status Timeline */}
-                <div className="pt-2">
-                  <p className="text-xs font-bold text-slate-600 mb-2">Delivery Status Progress:</p>
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center text-xs">
-                    <div className="p-2 rounded-xl bg-emerald-100 text-emerald-800 font-bold border border-emerald-200">
-                      ✓ Order Placed
-                    </div>
-                    <div className="p-2 rounded-xl bg-sky-100 text-sky-800 font-bold border border-sky-200">
-                      ● Stock Reserved
-                    </div>
-                    <div className="p-2 rounded-xl bg-slate-100 text-slate-600 font-medium">
-                      3. Out for Delivery
-                    </div>
-                    <div className="p-2 rounded-xl bg-slate-100 text-slate-600 font-medium">
-                      4. Delivered
-                    </div>
-                  </div>
+                <div className="flex justify-between pt-2 border-t border-slate-100 font-extrabold text-base text-[#1E5FA8]">
+                  <span>{t('cart.total')}</span>
+                  <span>{formatINR(completedOrder.grandTotal)}</span>
                 </div>
               </div>
 
-              {/* Message Preview */}
-              <div className="bg-slate-50 rounded-2xl p-4 sm:p-5 border border-slate-200 text-left space-y-2">
-                <p className="text-xs font-bold text-slate-500 uppercase tracking-wider">
-                  Generated WhatsApp Message for Owner:
-                </p>
-                <pre className="text-xs font-mono text-slate-700 whitespace-pre-wrap bg-white p-3.5 rounded-xl border border-slate-200 overflow-x-auto max-h-44">
-                  {completedOrder.whatsAppMessage}
-                </pre>
-              </div>
-
-              <div className="space-y-3 pt-2">
-                <Link
-                  href={`/track/${completedOrder.orderId}`}
-                  className="w-full flex items-center justify-center gap-2.5 py-4 px-6 rounded-2xl bg-sky-600 hover:bg-sky-700 text-white font-extrabold text-base shadow-lg shadow-sky-600/20 active:scale-95 transition-all"
-                >
-                  <Truck className="w-5 h-5 text-white" />
-                  <span>Track Live Delivery of Your Products 🛵</span>
-                </Link>
-
+              <div className="space-y-3">
                 <a
                   href={completedOrder.whatsAppLink}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="w-full flex items-center justify-center gap-2.5 py-4 px-6 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-base shadow-lg shadow-emerald-600/20 active:scale-95 transition-all"
+                  className="w-full min-h-[52px] flex items-center justify-center gap-2 px-6 py-3.5 rounded-2xl bg-[#2E9E5B] hover:bg-[#237D47] text-white font-bold text-base shadow"
                 >
-                  <MessageCircle className="w-5 h-5 fill-white" />
-                  <span>Send Order on WhatsApp to Shop Owner</span>
+                  <MessageCircle className="w-5 h-5 fill-white" aria-hidden="true" />
+                  <span>{t('cart.openWhatsappBtn')}</span>
                 </a>
 
-                <p className="text-xs text-slate-500">
-                  If WhatsApp did not open automatically, click the green button above to send your pre-filled order directly to {settings.shopName}.
-                </p>
+                <Link
+                  href={`/track/${completedOrder.orderCode}`}
+                  className="w-full min-h-[48px] flex items-center justify-center gap-2 px-6 py-3 rounded-2xl bg-[#1E5FA8] hover:bg-[#164A85] text-white font-bold text-sm"
+                >
+                  <Truck className="w-4 h-4" aria-hidden="true" />
+                  <span>{t('cart.trackOrderBtn')}</span>
+                </Link>
 
-                <div className="pt-4 border-t border-slate-100">
-                  <Link
-                    href="/products"
-                    className="inline-block text-sm font-bold text-sky-600 hover:text-sky-800"
-                  >
-                    ← Place Another Dairy Order
-                  </Link>
-                </div>
+                <Link
+                  href="/products"
+                  className="inline-block text-sm font-bold text-[#1E5FA8] hover:underline pt-2"
+                >
+                  ← {t('cart.placeAnother')}
+                </Link>
               </div>
             </div>
           ) : items.length === 0 ? (
-            /* Empty Cart Screen */
-            <div className="bg-white rounded-3xl border border-slate-200 p-16 text-center max-w-md mx-auto shadow-sm space-y-4">
-              <div className="w-20 h-20 bg-sky-50 rounded-full flex items-center justify-center mx-auto text-sky-600">
-                <ShoppingBag className="w-10 h-10" />
+            <div className="bg-[#FFF8E7]/60 rounded-3xl border border-amber-200 p-12 text-center max-w-md mx-auto space-y-4">
+              <div className="w-16 h-16 bg-[#EAF2FB] rounded-full flex items-center justify-center mx-auto text-[#1E5FA8]">
+                <ShoppingBag className="w-8 h-8" aria-hidden="true" />
               </div>
-              <h3 className="text-xl font-bold text-slate-900">Your Cart is Empty</h3>
-              <p className="text-slate-500 text-sm">
-                You have not added any dairy products to your cart yet.
-              </p>
+              <h2 className="text-xl font-extrabold text-[#1F2933]">{t('cart.empty')}</h2>
+              <p className="text-sm text-[#1F2933]/75">{t('cart.emptyDesc')}</p>
               <Link
                 href="/products"
-                className="inline-flex items-center gap-2 px-6 py-3 rounded-2xl bg-sky-600 hover:bg-sky-700 text-white font-bold text-sm shadow transition-colors"
+                className="inline-flex min-h-[48px] items-center justify-center px-6 py-3 rounded-2xl bg-[#1E5FA8] text-white font-bold text-sm"
               >
-                <span>Browse Products &amp; Prices</span>
+                {t('cart.browseProducts')}
               </Link>
             </div>
           ) : (
-            /* Main Checkout Grid: Cart Items (Left) + Customer Form (Right) */
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-              {/* Left Col: Cart Items Summary */}
-              <div className="lg:col-span-7 bg-white rounded-3xl border border-slate-200/90 shadow-sm p-6 sm:p-8 space-y-6">
-                <div className="flex items-center justify-between pb-4 border-b border-slate-100">
-                  <h2 className="font-extrabold text-slate-900 text-lg sm:text-xl">
-                    Selected Items ({totalItems})
-                  </h2>
-                  <span className="text-xs font-semibold text-slate-500">
-                    Calculated in Indian Rupees (₹)
-                  </span>
-                </div>
+              {/* Items & Totals */}
+              <div className="lg:col-span-7 bg-[#FFF8E7]/60 rounded-3xl border border-amber-200/80 p-5 sm:p-7 space-y-5">
+                <h2 className="font-extrabold text-[#1E5FA8] text-lg">
+                  {t('cart.title')} ({totalItems})
+                </h2>
 
-                <div className="divide-y divide-slate-100">
+                <div className="divide-y divide-amber-200/60">
                   {items.map((item) => (
-                    <div
-                      key={item.variantId}
-                      className="py-4 first:pt-0 last:pb-0 flex items-center gap-4"
-                    >
-                      <div className="relative w-16 h-16 rounded-xl overflow-hidden bg-slate-50 border border-slate-200 shrink-0">
+                    <div key={item.variantId} className="py-4 first:pt-0 last:pb-0 flex items-center gap-3.5">
+                      <div className="relative w-14 h-14 rounded-xl overflow-hidden bg-white border border-slate-200 shrink-0">
                         <Image
                           src={item.imageUrl || '/images/default-dairy.jpg'}
                           alt={item.productName}
                           fill
+                          sizes="56px"
                           className="object-cover"
                         />
                       </div>
 
                       <div className="flex-1 min-w-0">
-                        <h4 className="font-extrabold text-slate-900 text-sm truncate">
+                        <h3 className="font-bold text-[#1F2933] text-sm truncate">
                           {item.productName}
-                        </h4>
-                        <span className="inline-block text-xs font-semibold px-2 py-0.5 rounded bg-sky-50 text-sky-800 mt-0.5">
-                          {item.packSize}
-                        </span>
-                        <p className="text-xs text-slate-500 mt-1">
-                          {formatINR(item.unitPrice)} each
+                        </h3>
+                        <p className="text-xs text-[#1E5FA8] font-semibold">
+                          {item.packSize} · {formatINR(item.unitPrice)}
                         </p>
                       </div>
 
                       <div className="flex items-center gap-2">
-                        <div className="flex items-center border border-slate-200 rounded-xl overflow-hidden bg-white shadow-2xs">
+                        <div className="flex items-center bg-white rounded-xl border border-slate-200 p-0.5">
                           <button
                             type="button"
                             onClick={() => updateQuantity(item.variantId, item.quantity - 1)}
-                            className="p-1.5 hover:bg-slate-100 text-slate-600 transition-colors"
+                            className="w-8 h-8 flex items-center justify-center text-[#1F2933] cursor-pointer"
                             aria-label="Decrease quantity"
                           >
                             <Minus className="w-3.5 h-3.5" />
                           </button>
-                          <span className="w-8 text-center text-xs font-bold text-slate-900">
+                          <span className="w-7 text-center text-xs font-extrabold">
                             {item.quantity}
                           </span>
                           <button
                             type="button"
                             onClick={() => updateQuantity(item.variantId, item.quantity + 1)}
-                            className="p-1.5 hover:bg-slate-100 text-slate-600 transition-colors"
+                            className="w-8 h-8 flex items-center justify-center text-[#1F2933] cursor-pointer"
                             aria-label="Increase quantity"
                           >
                             <Plus className="w-3.5 h-3.5" />
                           </button>
                         </div>
 
-                        <span className="w-16 text-right font-black text-sm text-slate-900">
+                        <span className="w-16 text-right font-extrabold text-sm text-[#1F2933]">
                           {formatINR(item.unitPrice * item.quantity)}
                         </span>
 
                         <button
                           type="button"
                           onClick={() => removeItem(item.variantId)}
-                          className="p-1.5 text-slate-400 hover:text-rose-600 transition-colors"
+                          className="p-1.5 text-slate-400 hover:text-rose-600 cursor-pointer"
                           aria-label="Remove item"
                         >
                           <Trash2 className="w-4 h-4" />
@@ -542,210 +411,197 @@ export default function CartCheckoutPage() {
                   ))}
                 </div>
 
-                {/* Subtotal & Total display */}
-                <div className="pt-6 border-t border-slate-100 space-y-2">
-                  <div className="flex justify-between items-center text-sm text-slate-600">
-                    <span>Subtotal ({totalItems} items):</span>
-                    <span className="font-semibold text-slate-900">{formatINR(totalAmount)}</span>
+                {/* Live Subtotal + Distance Delivery + Total */}
+                <div className="bg-white rounded-2xl border border-amber-200 p-4 space-y-2.5 text-sm">
+                  <div className="flex justify-between">
+                    <span className="text-[#1F2933]/75">{t('cart.subtotal')}</span>
+                    <span className="font-bold text-[#1F2933]">{formatINR(totalAmount)}</span>
                   </div>
 
-                  {/* Delivery Charge row */}
-                  <div className="flex justify-between items-center text-sm text-slate-600">
-                    <span className="flex items-center gap-1.5">
-                      <Truck className="w-3.5 h-3.5 text-sky-500" />
-                      Delivery Charge:
-                    </span>
-                    {deliveryPreview ? (
-                      deliveryPreview.isFreeDelivery ? (
-                        <span className="font-bold text-emerald-600">🎁 FREE ({deliveryPreview.distanceKm.toFixed(1)} km)</span>
-                      ) : (
-                        <span className="font-bold text-amber-600">{formatINR(deliveryPreview.deliveryCharge)}</span>
-                      )
-                    ) : (
-                      <span className="text-xs text-slate-400 italic flex items-center gap-1">
-                        <Info className="w-3 h-3" />
-                        Use GPS to calculate
-                      </span>
-                    )}
-                  </div>
+                  {isEstimating ? (
+                    <div className="flex items-center gap-2 text-xs text-[#1E5FA8] font-semibold">
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                      <span>{t('cart.calculatingDelivery')}</span>
+                    </div>
+                  ) : estimate ? (
+                    <>
+                      {estimate.distanceKm !== null && (
+                        <div className="flex justify-between text-xs text-[#1F2933]/80">
+                          <span>{t('track.distance')}</span>
+                          <span className="font-bold">
+                            {estimate.distanceKm.toFixed(1)} km {t('cart.distanceFromShop')}
+                          </span>
+                        </div>
+                      )}
 
-                  {deliveryPreview && (
-                    <div className="text-[11px] text-slate-500 pl-1">
-                      {deliveryPreview.isFreeDelivery
-                        ? `✓ Free delivery for orders within 10 km of shop`
-                        : `10 km free + ${(deliveryPreview.distanceKm - 10).toFixed(1)} km extra (${Math.ceil((deliveryPreview.distanceKm - 10) / 15)} slab × ₹10 per 15 km) = ₹${deliveryPreview.deliveryCharge}`
-                      }
+                      <div className="flex justify-between items-center">
+                        <span className="text-[#1F2933]/75">{t('cart.deliveryCharge')}</span>
+                        {estimate.outOfRange ? (
+                          <a
+                            href={`tel:${settings.phone.replace(/\s+/g, '')}`}
+                            className="inline-flex items-center gap-1 text-xs font-extrabold text-rose-700 underline"
+                          >
+                            <Phone className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>{t('cart.beyondMaxRange')}</span>
+                          </a>
+                        ) : estimate.status === 'unavailable' ||
+                          estimate.deliveryCharge === null ? (
+                          <span className="text-xs font-semibold text-[#1E5FA8]">
+                            {t('cart.deliveryTbd')}
+                          </span>
+                        ) : estimate.deliveryCharge === 0 ? (
+                          <span className="text-xs font-extrabold text-[#2E9E5B]">
+                            {t(estimate.reasonKey)}
+                          </span>
+                        ) : (
+                          <span className="font-bold text-[#1F2933]">
+                            {formatINR(estimate.deliveryCharge)}
+                          </span>
+                        )}
+                      </div>
+                    </>
+                  ) : (
+                    <div className="flex justify-between items-center text-xs text-[#1F2933]/70">
+                      <span>{t('cart.deliveryCharge')}</span>
+                      <span>{t('cart.deliveryTbd')}</span>
                     </div>
                   )}
 
-                  <div className="flex justify-between items-center text-base sm:text-lg font-black text-slate-900 pt-2 border-t border-dashed border-slate-200">
-                    <span>Estimated Total:</span>
-                    <span className="text-xl sm:text-2xl text-sky-700">
-                      {formatINR(totalAmount + (deliveryPreview?.deliveryCharge ?? 0))}
-                    </span>
+                  <div className="flex justify-between items-center pt-2.5 border-t border-slate-100 font-extrabold text-lg text-[#1E5FA8]">
+                    <span>{t('cart.total')}</span>
+                    <span>{formatINR(previewTotal)}</span>
                   </div>
-                </div>
-
-                <div className="bg-sky-50 rounded-2xl p-4 border border-sky-100 text-xs text-sky-800 space-y-1">
-                  <p className="font-bold flex items-center gap-1.5">
-                    <Sparkles className="w-3.5 h-3.5 text-sky-600" />
-                    Guaranteed Fresh Batch:
-                  </p>
-                  <p>
-                    All curd and milk products are prepared fresh daily. Submitting your order reserves your stock immediately.
-                  </p>
                 </div>
               </div>
 
-              {/* Right Col: Customer Order Information Form */}
-              <div className="lg:col-span-5 bg-white rounded-3xl border border-slate-200/90 shadow-sm p-6 sm:p-8">
-                <div className="mb-6">
-                  <h2 className="font-extrabold text-slate-900 text-xl tracking-tight">
-                    Customer Information
-                  </h2>
-                  <p className="text-xs text-slate-500 mt-1">
-                    Enter your details to generate your pre-filled WhatsApp order message and delivery route.
-                  </p>
-                </div>
+              {/* Delivery Details Form */}
+              <div className="lg:col-span-5 bg-white rounded-3xl border border-slate-200 shadow-xs p-5 sm:p-7 space-y-5">
+                <h2 className="font-extrabold text-[#1E5FA8] text-lg">
+                  {t('cart.customerDetails')}
+                </h2>
 
                 {errorMessage && (
-                  <div className="mb-6 p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold flex items-start gap-2.5">
-                    <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                  <div
+                    role="alert"
+                    className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-sm font-semibold flex items-center gap-2"
+                  >
+                    <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
                     <span>{errorMessage}</span>
                   </div>
                 )}
 
                 <form onSubmit={handleSubmitOrder} className="space-y-4">
-                  {/* Customer Name */}
                   <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1.5 uppercase tracking-wider">
-                      {t('cart.fullName', 'Your Full Name')} <span className="text-rose-500">*</span>
+                    <label htmlFor="cart-name" className="block text-xs font-bold text-[#1F2933] mb-1.5">
+                      {t('cart.name')} *
                     </label>
-                    <div className="relative">
-                      <User className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                      <input
-                        type="text"
-                        required
-                        value={customerName}
-                        onChange={(e) => setCustomerName(e.target.value)}
-                        placeholder="e.g. Rahul Sharma"
-                        className="w-full pl-10 pr-4 py-3 rounded-xl bg-slate-50 border border-slate-200 text-sm font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-500 focus:bg-white transition-all"
-                      />
-                    </div>
+                    <input
+                      id="cart-name"
+                      type="text"
+                      required
+                      value={customerName}
+                      onChange={(e) => setCustomerName(e.target.value)}
+                      placeholder={t('cart.namePlaceholder')}
+                      className="w-full min-h-[48px] px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm text-[#1F2933] font-medium"
+                    />
                   </div>
 
-                  {/* Mobile Number */}
                   <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1.5 uppercase tracking-wider">
-                      {t('cart.phone', '10-Digit Mobile Number')} <span className="text-rose-500">*</span>
+                    <label htmlFor="cart-phone" className="block text-xs font-bold text-[#1F2933] mb-1.5">
+                      {t('cart.phone')} *
                     </label>
-                    <div className="relative">
-                      <Phone className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                      <input
-                        type="tel"
-                        required
-                        maxLength={10}
-                        value={customerPhone}
-                        onChange={(e) => setCustomerPhone(e.target.value)}
-                        placeholder="e.g. 9876543210"
-                        className="w-full pl-10 pr-4 py-3 rounded-xl bg-slate-50 border border-slate-200 text-sm font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-500 focus:bg-white transition-all"
-                      />
-                    </div>
+                    <input
+                      id="cart-phone"
+                      type="tel"
+                      required
+                      maxLength={10}
+                      value={customerPhone}
+                      onChange={(e) => setCustomerPhone(e.target.value)}
+                      placeholder={t('cart.phonePlaceholder')}
+                      className="w-full min-h-[48px] px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm text-[#1F2933] font-medium"
+                    />
                   </div>
 
-                  {/* Delivery / Address with Live GPS Detection */}
                   <div>
-                    <div className="flex items-center justify-between mb-1.5 flex-wrap gap-2">
-                      <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
-                        {t('cart.address', 'Delivery Address or Shop Pickup')} <span className="text-rose-500">*</span>
+                    <div className="flex items-center justify-between gap-2 mb-1.5 flex-wrap">
+                      <label htmlFor="cart-address" className="text-xs font-bold text-[#1F2933]">
+                        {t('cart.address')} *
                       </label>
                       <button
                         type="button"
-                        onClick={handleDetectLocation}
+                        onClick={handleUseMyLocation}
                         disabled={isLocating}
-                        className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-sky-50 hover:bg-sky-100 text-sky-700 font-bold text-xs border border-sky-200 transition-all cursor-pointer active:scale-95 disabled:opacity-50"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#EAF2FB] hover:bg-sky-100 text-[#1E5FA8] text-xs font-bold cursor-pointer disabled:opacity-50"
                       >
                         {isLocating ? (
-                          <>
-                            <Loader2 className="w-3.5 h-3.5 animate-spin text-sky-600" />
-                            <span>{t('cart.gpsDetecting', 'Detecting GPS...')}</span>
-                          </>
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
                         ) : (
-                          <>
-                            <Navigation className="w-3.5 h-3.5 text-sky-600" />
-                            <span>📍 {t('cart.detectGps', 'Use My Live GPS Location')}</span>
-                          </>
+                          <Navigation className="w-3.5 h-3.5" aria-hidden="true" />
                         )}
+                        <span>{t('cart.useMyLocation')}</span>
                       </button>
                     </div>
 
-                    {locationStatus && (
-                      <div className="mb-2 p-2.5 rounded-xl bg-sky-50 border border-sky-100 text-xs flex items-center justify-between gap-2">
-                        <span className="text-sky-800 font-medium">{locationStatus}</span>
-                        {gpsLocation && (
-                          <a
-                            href={gpsLocation.url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 text-[11px] font-bold text-sky-700 hover:underline"
-                          >
-                            <span>View Map Pin</span>
-                            <ExternalLink className="w-3 h-3" />
-                          </a>
-                        )}
-                      </div>
+                    {locationMessage && (
+                      <p className="text-xs font-semibold text-[#1E5FA8] mb-2">
+                        {locationMessage}
+                      </p>
                     )}
 
-                    <div className="relative">
-                      <MapPin className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5 pointer-events-none" />
-                      <textarea
-                        required
-                        rows={3}
-                        value={address}
-                        onChange={(e) => setAddress(e.target.value)}
-                        placeholder="e.g. House #12, Market Street, Gopuvanipalem (or click 'Use My Live GPS Location')"
-                        className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-500 focus:bg-white transition-all resize-none"
-                      />
-                    </div>
+                    <textarea
+                      id="cart-address"
+                      rows={3}
+                      required
+                      value={address}
+                      onChange={(e) => setAddress(e.target.value)}
+                      placeholder={t('cart.addressPlaceholder')}
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm text-[#1F2933] font-medium"
+                    />
                   </div>
 
-                  {/* Special Notes / Function Orders */}
                   <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1.5 uppercase tracking-wider">
-                      Special Instructions / Function Note (Optional)
+                    <label htmlFor="cart-pin" className="block text-xs font-bold text-[#1F2933]/80 mb-1.5">
+                      {t('cart.dropPin')}
                     </label>
                     <div className="relative">
-                      <FileText className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5 pointer-events-none" />
-                      <textarea
-                        rows={2}
-                        value={notes}
-                        onChange={(e) => setNotes(e.target.value)}
-                        placeholder="e.g. Required for marriage function on Saturday morning, please keep chilled buckets ready."
-                        className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-500 focus:bg-white transition-all resize-none"
+                      <MapPin className="w-4 h-4 text-[#1E5FA8] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
+                      <input
+                        id="cart-pin"
+                        type="text"
+                        value={pinInput}
+                        onChange={(e) => handlePinInputChange(e.target.value)}
+                        placeholder="16.4307, 81.1167"
+                        className="w-full min-h-[44px] pl-9 pr-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-mono text-[#1F2933]"
                       />
                     </div>
                   </div>
 
-                  {/* WhatsApp Ordering Button */}
-                  <div className="pt-4">
-                    <button
-                      type="submit"
-                      disabled={isSubmitting || items.length === 0}
-                      className="w-full flex items-center justify-center gap-2.5 py-4 px-6 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-base shadow-lg shadow-emerald-600/25 active:scale-95 disabled:opacity-50 transition-all cursor-pointer"
-                    >
-                      {isSubmitting ? (
-                        <>
-                          <Loader2 className="w-5 h-5 animate-spin" />
-                          <span>Calculating Route &amp; Generating Order...</span>
-                        </>
-                      ) : (
-                        <>
-                          <MessageCircle className="w-5 h-5 fill-white" />
-                          <span>{t('cart.checkoutBtn', 'Generate Order & WhatsApp Route')}</span>
-                        </>
-                      )}
-                    </button>
+                  <div>
+                    <label htmlFor="cart-notes" className="block text-xs font-bold text-[#1F2933]/80 mb-1.5">
+                      {t('cart.notes')}
+                    </label>
+                    <input
+                      id="cart-notes"
+                      type="text"
+                      value={notes}
+                      onChange={(e) => setNotes(e.target.value)}
+                      placeholder={t('cart.notesPlaceholder')}
+                      className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-slate-50 border border-slate-200 text-sm text-[#1F2933]"
+                    />
                   </div>
+
+                  <button
+                    type="submit"
+                    disabled={isSubmitting || items.length === 0}
+                    className="w-full min-h-[52px] flex items-center justify-center gap-2.5 px-6 py-3.5 rounded-2xl bg-[#2E9E5B] hover:bg-[#237D47] text-white font-bold text-base shadow transition-colors cursor-pointer disabled:opacity-50"
+                  >
+                    {isSubmitting ? (
+                      <Loader2 className="w-5 h-5 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <MessageCircle className="w-5 h-5 fill-white" aria-hidden="true" />
+                    )}
+                    <span>{t('cart.sendWhatsapp')}</span>
+                  </button>
                 </form>
               </div>
             </div>
@@ -754,6 +610,7 @@ export default function CartCheckoutPage() {
       </main>
 
       <Footer />
+      <MobileBottomBar />
     </div>
   );
 }

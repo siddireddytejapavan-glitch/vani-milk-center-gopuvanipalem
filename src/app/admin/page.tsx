@@ -51,7 +51,7 @@ export default async function AdminDashboardPage() {
         prisma.product.count({ where: { isActive: true } }),
         prisma.productVariant.findMany({ select: { stockQuantity: true, isAvailable: true } }),
         prisma.order.count(),
-        prisma.order.count({ where: { status: 'Pending' } }),
+        prisma.order.count({ where: { status: 'Placed' } }),
         prisma.order.count({ where: { isFunctionOrder: true } }),
         prisma.order.findMany({
           take: 8,

@@ -1,76 +1,41 @@
 import { NextResponse } from 'next/server';
 import { prisma, isDatabaseConfigured } from '@/lib/db';
+import { getCurrentAdmin } from '@/lib/auth';
+import { getAuthenticatedDeliveryBoy } from '@/lib/deliveryAuth';
+
+export const dynamic = 'force-dynamic';
 
 export async function GET(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const admin = await getCurrentAdmin();
+  const boy = admin ? null : await getAuthenticatedDeliveryBoy();
+  if (!admin && !boy) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+
   try {
     const { id } = await params;
-    if (!id) {
-      return NextResponse.json({ error: 'Order ID is required' }, { status: 400 });
-    }
-
     if (!isDatabaseConfigured()) {
-      return NextResponse.json({
-        order: {
-          id,
-          customerName: 'Customer',
-          customerPhone: '',
-          address: 'Gopuvanipalem, Andhra Pradesh',
-          totalAmount: 0,
-          deliveryCharge: 0,
-          customerLat: 16.4350,
-          customerLng: 81.1200,
-          shopLat: 16.4307,
-          shopLng: 81.1167,
-          deliveryLat: null,
-          deliveryLng: null,
-          deliveryUpdatedAt: null,
-          status: 'Confirmed',
-          items: [],
-        },
-      });
+      return NextResponse.json({ error: 'Order not found' }, { status: 404 });
     }
 
     const order = await prisma.order.findUnique({
       where: { id },
-      include: {
-        items: true,
-      },
+      include: { items: true },
     });
 
     if (!order) {
       return NextResponse.json({ error: 'Order not found' }, { status: 404 });
     }
+    if (boy && order.deliveryBoyId !== boy.id) {
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+    }
 
-    return NextResponse.json({
-      order: {
-        id: order.id,
-        customerName: order.customerName,
-        customerPhone: order.customerPhone,
-        address: order.address,
-        totalAmount: order.totalAmount,
-        deliveryCharge: order.deliveryCharge,
-        customerLat: order.customerLat,
-        customerLng: order.customerLng,
-        shopLat: order.shopLat ?? 16.4307,
-        shopLng: order.shopLng ?? 81.1167,
-        deliveryLat: order.deliveryLat,
-        deliveryLng: order.deliveryLng,
-        deliveryUpdatedAt: order.deliveryUpdatedAt,
-        status: order.status,
-        notes: order.notes,
-        createdAt: order.createdAt,
-        items: order.items,
-      },
-    });
-  } catch (error: any) {
-    console.error('Error fetching delivery order details:', error);
-    return NextResponse.json(
-      { error: error?.message || 'Failed to load order for delivery' },
-      { status: 500 }
-    );
+    return NextResponse.json({ order });
+  } catch {
+    return NextResponse.json({ error: 'Failed to load order' }, { status: 500 });
   }
 }
 
@@ -78,58 +43,48 @@ export async function PATCH(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const admin = await getCurrentAdmin();
+  const boy = admin ? null : await getAuthenticatedDeliveryBoy();
+  if (!admin && !boy) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+
   try {
     const { id } = await params;
-    if (!id) {
-      return NextResponse.json({ error: 'Order ID is required' }, { status: 400 });
+    if (!isDatabaseConfigured()) {
+      return NextResponse.json({ error: 'Database not configured' }, { status: 503 });
+    }
+
+    const existing = await prisma.order.findUnique({
+      where: { id },
+      select: { id: true, deliveryBoyId: true },
+    });
+
+    if (!existing) {
+      return NextResponse.json({ error: 'Order not found' }, { status: 404 });
+    }
+    if (boy && existing.deliveryBoyId !== boy.id) {
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
 
     const body = await request.json();
-    const { deliveryLat, deliveryLng, status } = body;
-
-    if (!isDatabaseConfigured()) {
-      return NextResponse.json({
-        success: true,
-        message: 'Live location updated (demo mode)',
-        location: { deliveryLat, deliveryLng, status, deliveryUpdatedAt: new Date() },
-      });
-    }
-
-    const updateData: any = {
+    const updateData: Record<string, unknown> = {
       deliveryUpdatedAt: new Date(),
     };
-
-    if (typeof deliveryLat === 'number' && !isNaN(deliveryLat)) {
-      updateData.deliveryLat = deliveryLat;
+    if (typeof body.deliveryLat === 'number' && Number.isFinite(body.deliveryLat)) {
+      updateData.deliveryLat = body.deliveryLat;
     }
-    if (typeof deliveryLng === 'number' && !isNaN(deliveryLng)) {
-      updateData.deliveryLng = deliveryLng;
-    }
-    if (status && typeof status === 'string') {
-      updateData.status = status;
+    if (typeof body.deliveryLng === 'number' && Number.isFinite(body.deliveryLng)) {
+      updateData.deliveryLng = body.deliveryLng;
     }
 
-    const updatedOrder = await prisma.order.update({
+    const updated = await prisma.order.update({
       where: { id },
       data: updateData,
     });
 
-    return NextResponse.json({
-      success: true,
-      message: 'Live location saved successfully',
-      order: {
-        id: updatedOrder.id,
-        deliveryLat: updatedOrder.deliveryLat,
-        deliveryLng: updatedOrder.deliveryLng,
-        deliveryUpdatedAt: updatedOrder.deliveryUpdatedAt,
-        status: updatedOrder.status,
-      },
-    });
-  } catch (error: any) {
-    console.error('Error updating live delivery location:', error);
-    return NextResponse.json(
-      { error: error?.message || 'Failed to update live delivery coordinates' },
-      { status: 500 }
-    );
+    return NextResponse.json({ success: true, order: updated });
+  } catch {
+    return NextResponse.json({ error: 'Failed to update delivery location' }, { status: 500 });
   }
 }
