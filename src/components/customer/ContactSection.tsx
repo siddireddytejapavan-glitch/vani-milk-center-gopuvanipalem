@@ -88,7 +88,7 @@ export default function ContactSection() {
                 href={whatsAppLink}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="min-h-[48px] flex items-center justify-center gap-2 px-4 py-3 rounded-2xl bg-[#2E9E5B] hover:bg-[#237D47] text-white font-bold text-sm transition-colors"
+                className="min-h-[48px] flex items-center justify-center gap-2 px-4 py-3 rounded-2xl bg-[#218048] hover:bg-[#1B6A3B] text-white font-bold text-sm transition-colors"
               >
                 <MessageCircle className="w-4 h-4 fill-white" aria-hidden="true" />
                 <span>{t('common.whatsapp')}</span>

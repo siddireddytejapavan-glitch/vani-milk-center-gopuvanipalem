@@ -1,4 +1,11 @@
+import type { Metadata } from 'next';
 import React from 'react';
+
+export const metadata: Metadata = {
+  title: 'Products & Prices | ఉత్పత్తులు & ధరలు',
+  description:
+    'Fresh milk, thick curd, function curd buckets (5kg, 10kg, 20kg), buttermilk, lassi, paneer, and ghee at Vani Milk Center, Gopuvanipalem.',
+};
 import Navbar from '@/components/customer/Navbar';
 import Footer from '@/components/customer/Footer';
 import FloatingWhatsApp from '@/components/customer/FloatingWhatsApp';

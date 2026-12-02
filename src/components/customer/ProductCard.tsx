@@ -208,7 +208,7 @@ export default function ProductCard({ product }: { product: ProductType }) {
               href={enquireUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="w-full min-h-[48px] flex items-center justify-center gap-2 py-3 px-4 rounded-2xl bg-[#2E9E5B] hover:bg-[#237D47] text-white font-bold text-sm shadow-xs transition-colors"
+              className="w-full min-h-[48px] flex items-center justify-center gap-2 py-3 px-4 rounded-2xl bg-[#218048] hover:bg-[#1B6A3B] text-white font-bold text-sm shadow-xs transition-colors"
             >
               <MessageCircle className="w-4 h-4 fill-white" aria-hidden="true" />
               <span>{t('products.enquireWhatsapp')}</span>
@@ -247,10 +247,10 @@ export default function ProductCard({ product }: { product: ProductType }) {
                 disabled={isOutOfStock}
                 className={`flex-1 min-h-[48px] flex items-center justify-center gap-2 py-3 px-4 rounded-2xl font-bold text-sm transition-colors cursor-pointer ${
                   addedAnimation
-                    ? 'bg-[#2E9E5B] text-white'
+                    ? 'bg-[#218048] text-white'
                     : isOutOfStock
                     ? 'bg-slate-200 text-slate-500 cursor-not-allowed'
-                    : 'bg-[#2E9E5B] hover:bg-[#237D47] text-white shadow-xs'
+                    : 'bg-[#218048] hover:bg-[#1B6A3B] text-white shadow-xs'
                 }`}
               >
                 {addedAnimation ? (

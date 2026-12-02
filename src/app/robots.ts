@@ -1,14 +1,17 @@
 import { MetadataRoute } from 'next';
 
 export default function robots(): MetadataRoute.Robots {
-  const baseUrl = (process.env.NEXT_PUBLIC_SITE_URL || 'http://localhost:3000').replace(/\/$/, '');
+  const baseUrl = (
+    process.env.NEXT_PUBLIC_SITE_URL ||
+    'https://vani-milk-center-gopuvanipalem.vercel.app'
+  ).replace(/\/$/, '');
 
   return {
     rules: [
       {
         userAgent: '*',
         allow: '/',
-        disallow: ['/admin', '/api'],
+        disallow: ['/admin', '/api', '/delivery', '/track', '/orders'],
       },
     ],
     sitemap: `${baseUrl}/sitemap.xml`,

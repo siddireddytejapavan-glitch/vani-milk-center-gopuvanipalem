@@ -54,6 +54,7 @@ export default async function HomePage() {
       },
     ],
     hasMap: settings.googleMapsUrl,
+    priceRange: '₹15 - ₹1400',
     url: 'https://vani-milk-center-gopuvanipalem.vercel.app',
   };
 

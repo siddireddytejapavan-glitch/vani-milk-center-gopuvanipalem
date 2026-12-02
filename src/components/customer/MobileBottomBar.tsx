@@ -34,7 +34,7 @@ export default function MobileBottomBar() {
           href={whatsAppLink}
           target="_blank"
           rel="noopener noreferrer"
-          className="min-h-[48px] flex items-center justify-center gap-1.5 rounded-xl bg-[#2E9E5B] text-white font-bold text-sm shadow-xs active:scale-95 transition-transform"
+          className="min-h-[48px] flex items-center justify-center gap-1.5 rounded-xl bg-[#218048] text-white font-bold text-sm shadow-xs active:scale-95 transition-transform"
         >
           <MessageCircle className="w-4 h-4 fill-white shrink-0" aria-hidden="true" />
           <span>{t('common.whatsapp')}</span>

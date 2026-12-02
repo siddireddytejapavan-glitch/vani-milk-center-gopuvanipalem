@@ -1,4 +1,11 @@
+import type { Metadata } from 'next';
 import React from 'react';
+
+export const metadata: Metadata = {
+  title: 'About Our Dairy | మా గురించి',
+  description:
+    'Family-run dairy shop in Gopuvanipalem providing fresh cow and buffalo milk, thick set curd, and function curd buckets daily.',
+};
 import Navbar from '@/components/customer/Navbar';
 import Footer from '@/components/customer/Footer';
 import FloatingWhatsApp from '@/components/customer/FloatingWhatsApp';

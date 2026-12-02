@@ -338,7 +338,7 @@ export default function CustomerOrderTrackingPage() {
                   href={shopWhatsAppUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="min-h-[48px] flex items-center justify-center gap-2 rounded-2xl bg-[#2E9E5B] hover:bg-[#237D47] text-white font-bold text-sm"
+                  className="min-h-[48px] flex items-center justify-center gap-2 rounded-2xl bg-[#218048] hover:bg-[#1B6A3B] text-white font-bold text-sm"
                 >
                   <MessageCircle className="w-4 h-4 fill-white" aria-hidden="true" />
                   <span>{t('track.whatsappShop')}</span>
