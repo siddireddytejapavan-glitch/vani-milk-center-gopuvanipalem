@@ -97,7 +97,14 @@ export async function GET(
           : null,
       },
     });
-  } catch {
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (msg.includes('ENOTFOUND') || msg.includes('P1001') || msg.includes('Can\'t reach')) {
+      return NextResponse.json(
+        { error: 'Tracking service temporarily unavailable.' },
+        { status: 503 }
+      );
+    }
     return NextResponse.json(
       { error: 'Unable to load order status' },
       { status: 500 }

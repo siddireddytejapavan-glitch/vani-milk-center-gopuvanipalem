@@ -133,7 +133,14 @@ export async function POST(request: Request) {
     });
 
     return res;
-  } catch {
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (msg.includes('ENOTFOUND') || msg.includes('P1001') || msg.includes('Can\'t reach')) {
+      return NextResponse.json(
+        { error: 'Service temporarily unavailable. Please try again shortly.' },
+        { status: 503 }
+      );
+    }
     return NextResponse.json(
       { error: 'Unable to verify token' },
       { status: 500 }
