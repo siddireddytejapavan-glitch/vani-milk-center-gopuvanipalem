@@ -22,6 +22,7 @@ export const DEFAULT_DELIVERY_CONFIG: DeliveryPricingConfig = {
 export interface DeliveryEstimateResult {
   status: 'ok' | 'out_of_range' | 'unavailable';
   distanceKm: number | null;
+  estimatedMinutes: number | null;
   deliveryCharge: number | null;
   isFirstOrder: boolean;
   isFreeDelivery: boolean;
@@ -33,6 +34,15 @@ export interface DeliveryEstimateResult {
     | 'cart.deliveryTbd'
     | 'calculated';
 }
+
+interface RouteCacheEntry {
+  distanceKm: number;
+  estimatedMinutes: number | null;
+  expiresAt: number;
+}
+
+const routeCache = new Map<string, RouteCacheEntry>();
+const ROUTE_CACHE_TTL_MS = 15 * 60_000;
 
 export function roundUpToNext5(amount: number): number {
   if (amount <= 0) return 0;
@@ -95,16 +105,15 @@ export function computeDeliveryCharge(
 }
 
 /**
- * Server-side Google Maps Distance Matrix API driving distance lookup.
- * Never expose GOOGLE_MAPS_API_KEY to the browser.
+ * Server-side Google Maps Routes API v2 with Distance Matrix fallback and 15-min TTL cache.
  */
-export async function fetchGoogleDrivingDistanceKm(params: {
+export async function fetchGoogleDrivingRoute(params: {
   shopLat: number;
   shopLng: number;
   customerLat?: number | null;
   customerLng?: number | null;
   customerAddress?: string | null;
-}): Promise<number | null> {
+}): Promise<{ distanceKm: number; estimatedMinutes: number | null } | null> {
   const apiKey = process.env.GOOGLE_MAPS_API_KEY;
   if (!apiKey || !apiKey.trim()) {
     return null;
@@ -116,18 +125,95 @@ export async function fetchGoogleDrivingDistanceKm(params: {
     !isNaN(params.customerLat) &&
     !isNaN(params.customerLng);
 
-  const destination = hasCoords
-    ? `${params.customerLat},${params.customerLng}`
-    : params.customerAddress?.trim();
+  const destinationKey = hasCoords
+    ? `${params.customerLat!.toFixed(5)},${params.customerLng!.toFixed(5)}`
+    : (params.customerAddress || '').trim().toLowerCase();
 
-  if (!destination) {
-    return null;
+  if (!destinationKey) return null;
+
+  const cacheKey = `${params.shopLat.toFixed(5)},${params.shopLng.toFixed(5)}->${destinationKey}`;
+  const cached = routeCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return {
+      distanceKm: cached.distanceKm,
+      estimatedMinutes: cached.estimatedMinutes,
+    };
   }
 
+  // 1. Try Google Maps Routes API v2
   try {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 5000);
+
+    const routesRes = await fetch(
+      'https://routes.googleapis.com/directions/v2:computeRoutes',
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Goog-Api-Key': apiKey.trim(),
+          'X-Goog-FieldMask': 'routes.distanceMeters,routes.duration',
+        },
+        body: JSON.stringify({
+          origin: {
+            location: {
+              latLng: { latitude: params.shopLat, longitude: params.shopLng },
+            },
+          },
+          destination: hasCoords
+            ? {
+                location: {
+                  latLng: {
+                    latitude: params.customerLat,
+                    longitude: params.customerLng,
+                  },
+                },
+              }
+            : { address: params.customerAddress!.trim() },
+          travelMode: 'DRIVE',
+          routingPreference: 'TRAFFIC_UNAWARE',
+          units: 'METRIC',
+        }),
+        cache: 'no-store',
+        signal: controller.signal,
+      }
+    );
+    clearTimeout(timeoutId);
+
+    if (routesRes.ok) {
+      const data = await routesRes.json();
+      const route = data?.routes?.[0];
+      if (typeof route?.distanceMeters === 'number' && route.distanceMeters >= 0) {
+        const distanceKm = Math.round((route.distanceMeters / 1000) * 10) / 10;
+        const durationSec =
+          typeof route.duration === 'string'
+            ? parseInt(route.duration.replace('s', ''), 10)
+            : null;
+        const estimatedMinutes =
+          durationSec && Number.isFinite(durationSec)
+            ? Math.max(5, Math.ceil(durationSec / 60))
+            : null;
+
+        routeCache.set(cacheKey, {
+          distanceKm,
+          estimatedMinutes,
+          expiresAt: Date.now() + ROUTE_CACHE_TTL_MS,
+        });
+        return { distanceKm, estimatedMinutes };
+      }
+    }
+  } catch {
+    // Fall through to Distance Matrix API
+  }
+
+  // 2. Fallback to Distance Matrix API
+  try {
+    const dest = hasCoords
+      ? `${params.customerLat},${params.customerLng}`
+      : params.customerAddress!.trim();
     const url = new URL('https://maps.googleapis.com/maps/api/distancematrix/json');
     url.searchParams.set('origins', `${params.shopLat},${params.shopLng}`);
-    url.searchParams.set('destinations', destination);
+    url.searchParams.set('destinations', dest);
     url.searchParams.set('mode', 'driving');
     url.searchParams.set('units', 'metric');
     url.searchParams.set('region', 'in');
@@ -135,7 +221,6 @@ export async function fetchGoogleDrivingDistanceKm(params: {
 
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 5000);
-
     const response = await fetch(url.toString(), {
       method: 'GET',
       cache: 'no-store',
@@ -144,7 +229,6 @@ export async function fetchGoogleDrivingDistanceKm(params: {
     clearTimeout(timeoutId);
 
     if (!response.ok) return null;
-
     const data = await response.json();
     const element = data?.rows?.[0]?.elements?.[0];
     if (data?.status !== 'OK' || element?.status !== 'OK' || !element?.distance?.value) {
@@ -153,11 +237,33 @@ export async function fetchGoogleDrivingDistanceKm(params: {
 
     const meters = Number(element.distance.value);
     if (!Number.isFinite(meters) || meters < 0) return null;
+    const distanceKm = Math.round((meters / 1000) * 10) / 10;
+    const durationSec = element?.duration?.value ? Number(element.duration.value) : null;
+    const estimatedMinutes =
+      durationSec && Number.isFinite(durationSec)
+        ? Math.max(5, Math.ceil(durationSec / 60))
+        : null;
 
-    return Math.round((meters / 1000) * 10) / 10;
+    routeCache.set(cacheKey, {
+      distanceKm,
+      estimatedMinutes,
+      expiresAt: Date.now() + ROUTE_CACHE_TTL_MS,
+    });
+    return { distanceKm, estimatedMinutes };
   } catch {
     return null;
   }
+}
+
+export async function fetchGoogleDrivingDistanceKm(params: {
+  shopLat: number;
+  shopLng: number;
+  customerLat?: number | null;
+  customerLng?: number | null;
+  customerAddress?: string | null;
+}): Promise<number | null> {
+  const res = await fetchGoogleDrivingRoute(params);
+  return res ? res.distanceKm : null;
 }
 
 export async function isCustomerFirstOrder(customerPhone?: string | null): Promise<boolean> {
@@ -187,8 +293,8 @@ export async function estimateServerDelivery(params: {
   customerPhone?: string | null;
   config: DeliveryPricingConfig;
 }): Promise<DeliveryEstimateResult> {
-  const [distanceKm, firstOrder] = await Promise.all([
-    fetchGoogleDrivingDistanceKm({
+  const [route, firstOrder] = await Promise.all([
+    fetchGoogleDrivingRoute({
       shopLat: params.shopLat,
       shopLng: params.shopLng,
       customerLat: params.customerLat,
@@ -198,10 +304,11 @@ export async function estimateServerDelivery(params: {
     isCustomerFirstOrder(params.customerPhone),
   ]);
 
-  if (distanceKm === null) {
+  if (!route) {
     return {
       status: 'unavailable',
       distanceKm: null,
+      estimatedMinutes: null,
       deliveryCharge: null,
       isFirstOrder: firstOrder,
       isFreeDelivery: false,
@@ -210,10 +317,61 @@ export async function estimateServerDelivery(params: {
     };
   }
 
-  const calc = computeDeliveryCharge(distanceKm, firstOrder, params.config);
+  // Check if admin configured custom active slab rules in delivery_fee_rules
+  if (isDatabaseConfigured()) {
+    try {
+      const rules = await prisma.deliveryFeeRule.findMany({
+        where: { isActive: true },
+        orderBy: { minKm: 'asc' },
+      });
+      if (rules.length > 0) {
+        const maxRuleKm = Math.max(...rules.map((r) => r.maxKm));
+        if (route.distanceKm > Math.max(maxRuleKm, params.config.maxDeliveryKm ?? 10)) {
+          return {
+            status: 'out_of_range',
+            distanceKm: route.distanceKm,
+            estimatedMinutes: route.estimatedMinutes,
+            deliveryCharge: null,
+            isFirstOrder: firstOrder,
+            isFreeDelivery: false,
+            outOfRange: true,
+            reasonKey: 'cart.beyondMaxRange',
+          };
+        }
+        const matched = rules.find(
+          (r) =>
+            route.distanceKm >= r.minKm &&
+            route.distanceKm <= r.maxKm &&
+            (!r.isFirstOnly || firstOrder)
+        );
+        if (matched) {
+          return {
+            status: 'ok',
+            distanceKm: route.distanceKm,
+            estimatedMinutes: route.estimatedMinutes,
+            deliveryCharge: matched.feeInr,
+            isFirstOrder: firstOrder,
+            isFreeDelivery: matched.feeInr === 0,
+            outOfRange: false,
+            reasonKey:
+              matched.feeInr === 0
+                ? firstOrder
+                  ? 'cart.freeFirstOrder'
+                  : 'cart.freeWithinZone'
+                : 'calculated',
+          };
+        }
+      }
+    } catch {
+      // Fallback to default formula
+    }
+  }
+
+  const calc = computeDeliveryCharge(route.distanceKm, firstOrder, params.config);
   return {
     status: calc.outOfRange ? 'out_of_range' : 'ok',
-    distanceKm,
+    distanceKm: route.distanceKm,
+    estimatedMinutes: route.estimatedMinutes,
     deliveryCharge: calc.deliveryCharge,
     isFirstOrder: firstOrder,
     isFreeDelivery: calc.isFreeDelivery,

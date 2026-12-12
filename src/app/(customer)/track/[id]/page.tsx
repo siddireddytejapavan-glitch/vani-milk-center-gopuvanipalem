@@ -12,6 +12,10 @@ import {
   AlertCircle,
   ArrowLeft,
   User,
+  MapPin,
+  Clock,
+  Bell,
+  Navigation,
 } from 'lucide-react';
 import Navbar from '@/components/customer/Navbar';
 import Footer from '@/components/customer/Footer';
@@ -30,10 +34,20 @@ interface TrackedOrder {
   deliveredAt: string | null;
   cancelledAt: string | null;
   distanceKm: number | null;
+  estimatedMinutes: number | null;
   deliveryCharge: number;
   isFirstOrder: boolean;
   subtotalAmount: number;
   totalAmount: number;
+  paymentMethod?: string;
+  paymentStatus?: string;
+  shopLat?: number | null;
+  shopLng?: number | null;
+  customerLat?: number | null;
+  customerLng?: number | null;
+  deliveryLat?: number | null;
+  deliveryLng?: number | null;
+  deliveryUpdatedAt?: string | null;
   items: Array<{
     id: string;
     productName: string;
@@ -45,6 +59,12 @@ interface TrackedOrder {
     firstName: string;
     phone: string;
   } | null;
+  notifications?: Array<{
+    id: string;
+    title: string;
+    body: string;
+    createdAt: string;
+  }>;
 }
 
 function formatStepTime(ts: string | null): string {
@@ -104,38 +124,93 @@ export default function CustomerOrderTrackingPage() {
   const cleanShopPhone = settings.phone.replace(/\s+/g, '');
   const shopWhatsAppUrl = generateEnquiryWhatsAppLink(settings.whatsappNumber);
 
+  const statusRank: Record<string, number> = {
+    Placed: 0,
+    Confirmed: 1,
+    Packed: 2,
+    Assigned: 3,
+    Accepted: 3,
+    'Picked up': 4,
+    'Out for delivery': 5,
+    Delivered: 6,
+  };
+  const currentRank =
+    order && order.status === 'Placed' && order.deliveryBoy
+      ? 3
+      : order
+      ? statusRank[order.status] ?? 0
+      : 0;
+
+  const isActiveDelivery = Boolean(
+    order &&
+      (order.status === 'Accepted' ||
+        order.status === 'Picked up' ||
+        order.status === 'Out for delivery')
+  );
+
   const steps = order
     ? [
         {
           key: 'Placed',
           label: t('track.statusPlaced'),
           time: order.placedAt,
-          done: true,
+          done: currentRank >= 0,
+        },
+        {
+          key: 'Confirmed',
+          label: 'Order Confirmed',
+          time: currentRank >= 1 ? order.placedAt : null,
+          done: currentRank >= 1,
         },
         {
           key: 'Packed',
           label: t('track.statusPacked'),
           time: order.packedAt,
-          done:
-            order.status === 'Packed' ||
-            order.status === 'Out for delivery' ||
-            order.status === 'Delivered',
+          done: currentRank >= 2,
+        },
+        {
+          key: 'Assigned',
+          label: 'Delivery Partner Assigned',
+          time: null,
+          done: currentRank >= 3 || Boolean(order.deliveryBoy),
+        },
+        {
+          key: 'Picked up',
+          label: 'Picked Up From Shop',
+          time: null,
+          done: currentRank >= 4,
         },
         {
           key: 'Out for delivery',
           label: t('track.statusOut'),
           time: order.outForDeliveryAt,
-          done:
-            order.status === 'Out for delivery' || order.status === 'Delivered',
+          done: currentRank >= 5,
         },
         {
           key: 'Delivered',
           label: t('track.statusDelivered'),
           time: order.deliveredAt,
-          done: order.status === 'Delivered',
+          done: currentRank >= 6,
         },
       ]
     : [];
+
+  const liveMapEmbedUrl = (() => {
+    if (!order) return null;
+    if (isActiveDelivery && order.deliveryLat && order.deliveryLng) {
+      return `https://maps.google.com/maps?q=${order.deliveryLat},${order.deliveryLng}&z=16&output=embed`;
+    }
+    if (order.shopLat && order.shopLng && order.customerLat && order.customerLng) {
+      return `https://maps.google.com/maps?saddr=${order.shopLat},${order.shopLng}&daddr=${order.customerLat},${order.customerLng}&output=embed`;
+    }
+    if (order.customerLat && order.customerLng) {
+      return `https://maps.google.com/maps?q=${order.customerLat},${order.customerLng}&z=15&output=embed`;
+    }
+    if (order.shopLat && order.shopLng) {
+      return `https://maps.google.com/maps?q=${order.shopLat},${order.shopLng}&z=15&output=embed`;
+    }
+    return null;
+  })();
 
   return (
     <div className="min-h-screen flex flex-col bg-white">
@@ -194,11 +269,11 @@ export default function CustomerOrderTrackingPage() {
                 </button>
               </div>
 
-              {/* Cancelled Banner or Step Bar */}
-              {order.status === 'Cancelled' ? (
+              {/* Cancelled / Failed Banner or 7-Step Bar */}
+              {order.status === 'Cancelled' || order.status === 'Failed' ? (
                 <div className="rounded-3xl bg-rose-50 border border-rose-200 p-6 text-center space-y-1">
                   <p className="text-lg font-extrabold text-rose-700">
-                    {t('track.statusCancelled')}
+                    {order.status === 'Failed' ? 'Delivery Attempt Failed' : t('track.statusCancelled')}
                   </p>
                   {order.cancelledAt && (
                     <p className="text-xs text-rose-600">
@@ -207,20 +282,31 @@ export default function CustomerOrderTrackingPage() {
                   )}
                 </div>
               ) : (
-                <div className="bg-white rounded-3xl border border-slate-200 p-5 sm:p-6 shadow-xs">
-                  <ol className="space-y-4">
+                <div className="bg-white rounded-3xl border border-slate-200 p-5 sm:p-6 shadow-xs space-y-4">
+                  <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
+                    <span className="text-xs font-extrabold uppercase tracking-wide text-[#1E5FA8]">
+                      Live Status: {order.status}
+                    </span>
+                    {order.estimatedMinutes && order.status !== 'Delivered' && (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#E9F7EF] text-[#218048] text-xs font-bold">
+                        <Clock className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>{t('track.eta')}: ~{order.estimatedMinutes} min</span>
+                      </span>
+                    )}
+                  </div>
+                  <ol className="space-y-3.5">
                     {steps.map((step, idx) => (
                       <li key={step.key} className="flex items-start gap-3.5">
                         <div
-                          className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 font-bold text-xs ${
+                          className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 font-bold text-xs ${
                             step.done
                               ? 'bg-[#2E9E5B] text-white'
                               : 'bg-slate-100 text-slate-400 border border-slate-200'
                           }`}
                         >
-                          {step.done ? <Check className="w-4 h-4" aria-hidden="true" /> : idx + 1}
+                          {step.done ? <Check className="w-3.5 h-3.5" aria-hidden="true" /> : idx + 1}
                         </div>
-                        <div className="flex-1 flex items-center justify-between gap-2 pt-1">
+                        <div className="flex-1 flex items-center justify-between gap-2 pt-0.5">
                           <span
                             className={`text-sm font-bold ${
                               step.done ? 'text-[#1F2933]' : 'text-[#1F2933]/45'
@@ -240,8 +326,8 @@ export default function CustomerOrderTrackingPage() {
                 </div>
               )}
 
-              {/* Delivery Boy Card (only when Out for delivery) */}
-              {order.status === 'Out for delivery' && order.deliveryBoy && (
+              {/* Delivery Boy Card (active delivery only) */}
+              {isActiveDelivery && order.deliveryBoy && (
                 <div className="bg-[#EAF2FB] rounded-3xl border border-sky-200 p-5 flex items-center justify-between gap-3">
                   <div className="flex items-center gap-3">
                     <div className="w-11 h-11 rounded-2xl bg-white text-[#1E5FA8] flex items-center justify-center shrink-0">
@@ -264,6 +350,57 @@ export default function CustomerOrderTrackingPage() {
                     <Phone className="w-4 h-4" aria-hidden="true" />
                     <span>{t('track.callBoy')}</span>
                   </a>
+                </div>
+              )}
+
+              {/* Live Delivery Map (active delivery GPS or shop->customer route) */}
+              {liveMapEmbedUrl && order.status !== 'Cancelled' && (
+                <div className="bg-white rounded-3xl border border-slate-200 p-4 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-sm font-extrabold text-[#1E5FA8]">
+                      <MapPin className="w-4 h-4" aria-hidden="true" />
+                      <span>{t('track.liveMapTitle')}</span>
+                    </div>
+                    {isActiveDelivery && order.deliveryLat && order.deliveryLng ? (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-bold">
+                        <Navigation className="w-3 h-3" aria-hidden="true" />
+                        <span>Live GPS Active{order.deliveryUpdatedAt ? ` · ${formatStepTime(order.deliveryUpdatedAt)}` : ''}</span>
+                      </span>
+                    ) : order.status === 'Delivered' ? (
+                      <span className="text-[11px] font-semibold text-slate-500">
+                        Live location sharing stopped
+                      </span>
+                    ) : null}
+                  </div>
+                  <div className="rounded-2xl overflow-hidden border border-slate-200 aspect-[16/9] bg-slate-50">
+                    <iframe
+                      title={t('track.liveMapTitle')}
+                      src={liveMapEmbedUrl}
+                      className="w-full h-full border-0"
+                      loading="lazy"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {/* Notification Updates */}
+              {order.notifications && order.notifications.length > 0 && (
+                <div className="bg-white rounded-3xl border border-slate-200 p-5 space-y-2.5">
+                  <div className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wide text-[#1E5FA8]">
+                    <Bell className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Order Updates</span>
+                  </div>
+                  <div className="divide-y divide-slate-100">
+                    {order.notifications.slice(0, 5).map((note) => (
+                      <div key={note.id} className="py-2 text-xs flex justify-between gap-3">
+                        <div>
+                          <p className="font-bold text-[#1F2933]">{note.title}</p>
+                          <p className="text-[#1F2933]/70">{note.body}</p>
+                        </div>
+                        <span className="text-slate-400 shrink-0">{formatStepTime(note.createdAt)}</span>
+                      </div>
+                    ))}
+                  </div>
                 </div>
               )}
 

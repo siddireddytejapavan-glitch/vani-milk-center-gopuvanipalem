@@ -35,9 +35,15 @@ export interface OrderRecord {
   customerName: string;
   customerPhone: string;
   address: string;
+  landmark?: string | null;
+  preferredTime?: string | null;
+  paymentMethod?: string;
+  paymentStatus?: string;
+  failureReason?: string | null;
   notes: string | null;
   subtotalAmount: number;
   distanceKm?: number | null;
+  estimatedMinutes?: number | null;
   deliveryCharge: number;
   deliveryChargeOverridden?: boolean;
   isFirstOrder?: boolean;
@@ -58,9 +64,14 @@ interface DeliveryBoyOption {
 
 const STATUS_OPTIONS = [
   'Placed',
+  'Confirmed',
   'Packed',
+  'Accepted',
+  'Picked up',
   'Out for delivery',
   'Delivered',
+  'Rejected',
+  'Failed',
   'Cancelled',
 ];
 
@@ -463,6 +474,23 @@ export default function OrderManager({
 
                 <div className="flex items-center gap-2">
                   <select
+                    value={order.paymentStatus || 'PENDING'}
+                    disabled={updatingId === order.id}
+                    onChange={(e) =>
+                      handleUpdateOrder(order.id, { paymentStatus: e.target.value })
+                    }
+                    aria-label="Payment Status"
+                    className={`px-2.5 py-1.5 rounded-xl border text-xs font-bold ${
+                      order.paymentStatus === 'PAID'
+                        ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                        : 'bg-amber-50 border-amber-200 text-amber-800'
+                    }`}
+                  >
+                    <option value="PENDING">{order.paymentMethod || 'COD'} · Unpaid</option>
+                    <option value="PAID">{order.paymentMethod || 'COD'} · Paid</option>
+                  </select>
+
+                  <select
                     value={order.status}
                     disabled={updatingId === order.id}
                     onChange={(e) =>
@@ -502,6 +530,17 @@ export default function OrderManager({
                     <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0 mt-0.5" />
                     <span>{order.address}</span>
                   </p>
+                  {order.landmark && (
+                    <p className="text-[11px] text-slate-500">Landmark: {order.landmark}</p>
+                  )}
+                  {order.preferredTime && (
+                    <p className="text-[11px] text-[#1E5FA8] font-semibold">Slot: {order.preferredTime}</p>
+                  )}
+                  {order.failureReason && (
+                    <p className="text-[11px] text-rose-700 font-bold">
+                      Failure / Reject Reason: {order.failureReason}
+                    </p>
+                  )}
                 </div>
 
                 <div className="space-y-1 text-xs">
@@ -516,10 +555,10 @@ export default function OrderManager({
 
                 <div className="bg-slate-50 rounded-2xl p-3.5 border border-slate-200 space-y-1.5 text-xs">
                   <div className="flex justify-between">
-                    <span className="text-slate-600">Distance:</span>
+                    <span className="text-slate-600">Distance / ETA:</span>
                     <span className="font-bold">
                       {typeof order.distanceKm === 'number'
-                        ? `${order.distanceKm.toFixed(1)} km`
+                        ? `${order.distanceKm.toFixed(1)} km${order.estimatedMinutes ? ` (~${order.estimatedMinutes}m)` : ''}`
                         : '—'}
                     </span>
                   </div>

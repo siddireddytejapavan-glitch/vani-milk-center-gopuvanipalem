@@ -1,0 +1,28 @@
+{
+  "name": "vani-milk-center-desktop",
+  "version": "1.0.0",
+  "description": "Vani Milk Center Gopuvanipalem Shop Counter & Admin Desktop App",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist:win": "electron-builder --win"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "electron": "^35.0.0",
+    "electron-builder": "^26.0.0"
+  },
+  "build": {
+    "appId": "com.vanimilkcenter.desktop",
+    "productName": "Vani Milk Center Counter",
+    "directories": {
+      "output": "dist"
+    },
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ]
+    }
+  }
+}

@@ -44,10 +44,20 @@ export async function GET(
         deliveredAt: true,
         cancelledAt: true,
         distanceKm: true,
+        estimatedMinutes: true,
         deliveryCharge: true,
         isFirstOrder: true,
         subtotalAmount: true,
         totalAmount: true,
+        paymentMethod: true,
+        paymentStatus: true,
+        shopLat: true,
+        shopLng: true,
+        customerLat: true,
+        customerLng: true,
+        deliveryLat: true,
+        deliveryLng: true,
+        deliveryUpdatedAt: true,
         items: {
           select: {
             id: true,
@@ -70,9 +80,17 @@ export async function GET(
       return NextResponse.json({ error: 'Order not found' }, { status: 404 });
     }
 
-    // Only expose delivery boy's first name and phone when Out for delivery
-    const showDeliveryBoy =
-      order.status === 'Out for delivery' && order.deliveryBoy;
+    const isActiveDelivery =
+      order.status === 'Accepted' ||
+      order.status === 'Picked up' ||
+      order.status === 'Out for delivery';
+
+    const notifications = await prisma.notification.findMany({
+      where: { targetRole: 'CUSTOMER', orderCode: order.orderCode },
+      select: { id: true, title: true, body: true, createdAt: true },
+      orderBy: { createdAt: 'desc' },
+      take: 10,
+    });
 
     return NextResponse.json({
       order: {
@@ -84,22 +102,35 @@ export async function GET(
         deliveredAt: order.deliveredAt,
         cancelledAt: order.cancelledAt,
         distanceKm: order.distanceKm,
+        estimatedMinutes: order.estimatedMinutes,
         deliveryCharge: order.deliveryCharge,
         isFirstOrder: order.isFirstOrder,
         subtotalAmount: order.subtotalAmount,
         totalAmount: order.totalAmount,
+        paymentMethod: order.paymentMethod,
+        paymentStatus: order.paymentStatus,
+        shopLat: order.shopLat,
+        shopLng: order.shopLng,
+        customerLat: order.customerLat,
+        customerLng: order.customerLng,
+        // Live delivery boy coordinates strictly scoped to active delivery only
+        deliveryLat: isActiveDelivery ? order.deliveryLat : null,
+        deliveryLng: isActiveDelivery ? order.deliveryLng : null,
+        deliveryUpdatedAt: isActiveDelivery ? order.deliveryUpdatedAt : null,
         items: order.items,
-        deliveryBoy: showDeliveryBoy
-          ? {
-              firstName: order.deliveryBoy!.name.split(' ')[0],
-              phone: order.deliveryBoy!.phone,
-            }
-          : null,
+        deliveryBoy:
+          isActiveDelivery && order.deliveryBoy
+            ? {
+                firstName: order.deliveryBoy.name.split(' ')[0],
+                phone: order.deliveryBoy.phone,
+              }
+            : null,
+        notifications,
       },
     });
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);
-    if (msg.includes('ENOTFOUND') || msg.includes('P1001') || msg.includes('Can\'t reach')) {
+    if (msg.includes('ENOTFOUND') || msg.includes('P1001') || msg.includes("Can't reach")) {
       return NextResponse.json(
         { error: 'Tracking service temporarily unavailable.' },
         { status: 503 }

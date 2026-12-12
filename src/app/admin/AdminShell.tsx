@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { usePathname, useRouter } from 'next/navigation';
@@ -16,12 +16,46 @@ import {
   Store,
   Tag,
   Truck,
+  Boxes,
+  CalendarClock,
+  BarChart3,
+  ClipboardList,
+  Bell,
 } from 'lucide-react';
+
+interface AdminNotification {
+  id: string;
+  title: string;
+  body: string;
+  isRead: boolean;
+  createdAt: string;
+}
 
 export default function AdminShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const [notifications, setNotifications] = useState<AdminNotification[]>([]);
+  const [notifOpen, setNotifOpen] = useState(false);
+
+  const loadNotifications = useCallback(async () => {
+    try {
+      const res = await fetch('/api/notifications?role=ADMIN', { cache: 'no-store' });
+      if (res.ok) {
+        const data = await res.json();
+        setNotifications(data.notifications || []);
+      }
+    } catch {
+      // Ignore offline/network error
+    }
+  }, []);
+
+  useEffect(() => {
+    if (pathname === '/admin/login') return;
+    loadNotifications();
+    const timer = setInterval(loadNotifications, 30000);
+    return () => clearInterval(timer);
+  }, [pathname, loadNotifications]);
 
   if (pathname === '/admin/login') {
     return <>{children}</>;
@@ -29,12 +63,31 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
 
   const navItems = [
     { name: 'Dashboard', href: '/admin', icon: LayoutDashboard },
-    { name: 'Products & Variants', href: '/admin/products', icon: Package },
-    { name: 'Categories', href: '/admin/categories', icon: Tag },
     { name: 'Orders & Tracking', href: '/admin/orders', icon: ShoppingBag },
+    { name: 'Products & Variants', href: '/admin/products', icon: Package },
+    { name: 'Inventory', href: '/admin/inventory', icon: Boxes },
+    { name: 'Categories', href: '/admin/categories', icon: Tag },
+    { name: 'Subscriptions', href: '/admin/subscriptions', icon: CalendarClock },
     { name: 'Delivery Boys', href: '/admin/delivery-boys', icon: Truck },
+    { name: 'Reports & CSV', href: '/admin/reports', icon: BarChart3 },
+    { name: 'Audit Logs', href: '/admin/audit-logs', icon: ClipboardList },
     { name: 'Shop Settings', href: '/admin/settings', icon: Settings },
   ];
+
+  const unreadCount = notifications.filter((n) => !n.isRead).length;
+
+  const markAllRead = async () => {
+    try {
+      await fetch('/api/notifications', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ markAllRead: true, targetRole: 'ADMIN' }),
+      });
+      setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+    } catch {
+      // Ignore
+    }
+  };
 
   const handleLogout = async () => {
     try {
@@ -197,7 +250,50 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
             </h1>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3 relative">
+            <button
+              type="button"
+              onClick={() => setNotifOpen((v) => !v)}
+              aria-label="Admin notifications"
+              className="relative p-2 rounded-lg text-slate-700 hover:bg-slate-100 cursor-pointer"
+            >
+              <Bell className="w-4 h-4" />
+              {unreadCount > 0 && (
+                <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-rose-600 text-white text-[10px] font-bold flex items-center justify-center">
+                  {unreadCount}
+                </span>
+              )}
+            </button>
+
+            {notifOpen && (
+              <div className="absolute right-0 top-12 w-80 bg-white rounded-2xl border border-slate-200 shadow-xl z-50 p-3 space-y-2">
+                <div className="flex items-center justify-between px-1 pb-1.5 border-b border-slate-100">
+                  <span className="text-xs font-extrabold text-slate-800">Notifications</span>
+                  {unreadCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={markAllRead}
+                      className="text-[11px] font-bold text-[#1E5FA8] hover:underline cursor-pointer"
+                    >
+                      Mark all read
+                    </button>
+                  )}
+                </div>
+                {notifications.length === 0 ? (
+                  <p className="text-xs text-slate-500 py-4 text-center">No notifications yet</p>
+                ) : (
+                  <div className="max-h-72 overflow-y-auto divide-y divide-slate-100">
+                    {notifications.slice(0, 10).map((n) => (
+                      <div key={n.id} className={`py-2 px-1 text-xs ${n.isRead ? 'opacity-65' : 'font-semibold'}`}>
+                        <p className="text-slate-900">{n.title}</p>
+                        <p className="text-slate-500 text-[11px]">{n.body}</p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
             <Link
               href="/"
               target="_blank"

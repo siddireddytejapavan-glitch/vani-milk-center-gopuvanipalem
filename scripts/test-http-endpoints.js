@@ -61,7 +61,7 @@ function testDeliveryChargeFormula() {
 async function testHttpEndpoints() {
   console.log(`\nTesting live Next.js server at ${BASE_URL} ...\n`);
 
-  const publicPages = ['/', '/products', '/cart', '/about', '/contact', '/qr', '/delivery'];
+  const publicPages = ['/', '/products', '/cart', '/about', '/contact', '/qr', '/delivery', '/offline', '/manifest.webmanifest', '/sw.js'];
   for (const page of publicPages) {
     const res = await fetch(`${BASE_URL}${page}`);
     assert(res.status === 200, `GET ${page} returns 200 (got ${res.status})`);
@@ -104,6 +104,29 @@ async function testHttpEndpoints() {
 
   const dbStatusUnauth = await fetch(`${BASE_URL}/api/database/status`);
   assert(dbStatusUnauth.status === 401, 'GET /api/database/status requires admin auth (401)');
+
+  const protectedAdminGets = [
+    '/api/admin/inventory',
+    '/api/admin/reports',
+    '/api/admin/audit-logs',
+    '/api/admin/delivery-rules',
+    '/api/admin/delivery-boys',
+    '/api/subscriptions',
+  ];
+  for (const route of protectedAdminGets) {
+    const r = await fetch(`${BASE_URL}${route}`);
+    assert(r.status === 401, `GET ${route} requires admin auth (401, got ${r.status})`);
+  }
+
+  const unauthGen = await fetch(`${BASE_URL}/api/subscriptions/generate`, { method: 'POST' });
+  assert(unauthGen.status === 401, `POST /api/subscriptions/generate requires admin/cron auth (401, got ${unauthGen.status})`);
+
+  const unauthStatusPatch = await fetch(`${BASE_URL}/api/delivery/portal/status`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ orderId: 'x', status: 'Delivered' }),
+  });
+  assert(unauthStatusPatch.status === 401, `PATCH /api/delivery/portal/status requires delivery auth (401, got ${unauthStatusPatch.status})`);
 
   const badPortal = await fetch(`${BASE_URL}/api/delivery/portal`, {
     method: 'POST',

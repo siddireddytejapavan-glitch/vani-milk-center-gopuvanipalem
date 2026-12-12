@@ -2,15 +2,21 @@ import { NextResponse } from 'next/server';
 import { revalidatePath } from 'next/cache';
 import { prisma, isDatabaseConfigured } from '@/lib/db';
 import { getCurrentAdmin } from '@/lib/auth';
+import { recordAuditLog } from '@/lib/audit';
+import { createNotification } from '@/lib/notifications';
 
 export const dynamic = 'force-dynamic';
 
 const VALID_STATUSES = [
   'Placed',
+  'Confirmed',
   'Packed',
+  'Accepted',
+  'Picked up',
   'Out for delivery',
   'Delivered',
   'Cancelled',
+  'Failed',
 ];
 
 export async function PUT(
@@ -37,6 +43,7 @@ export async function PUT(
         deliveryCharge: true,
         totalAmount: true,
         status: true,
+        deliveryBoyId: true,
       },
     });
 
@@ -54,6 +61,8 @@ export async function PUT(
       isFunctionOrder,
       deliveryBoyId,
       overrideDeliveryCharge,
+      paymentStatus,
+      failureReason,
     } = body;
 
     const updateData: Record<string, unknown> = {};
@@ -69,10 +78,20 @@ export async function PUT(
       updateData.status = status;
       if (status === 'Packed') updateData.packedAt = now;
       if (status === 'Out for delivery') updateData.outForDeliveryAt = now;
-      if (status === 'Delivered') updateData.deliveredAt = now;
+      if (status === 'Delivered') {
+        updateData.deliveredAt = now;
+        updateData.deliveryLat = null;
+        updateData.deliveryLng = null;
+      }
       if (status === 'Cancelled') updateData.cancelledAt = now;
     }
 
+    if (typeof failureReason === 'string') {
+      updateData.failureReason = failureReason.trim() || null;
+    }
+    if (paymentStatus === 'PENDING' || paymentStatus === 'PAID' || paymentStatus === 'FAILED') {
+      updateData.paymentStatus = paymentStatus;
+    }
     if (typeof customerName === 'string' && customerName.trim()) {
       updateData.customerName = customerName.trim();
     }
@@ -88,11 +107,17 @@ export async function PUT(
     if (isFunctionOrder !== undefined) {
       updateData.isFunctionOrder = Boolean(isFunctionOrder);
     }
+
+    let newlyAssignedBoyId: string | null = null;
     if (deliveryBoyId !== undefined) {
-      updateData.deliveryBoyId =
+      const nextBoyId =
         typeof deliveryBoyId === 'string' && deliveryBoyId.trim()
           ? deliveryBoyId.trim()
           : null;
+      updateData.deliveryBoyId = nextBoyId;
+      if (nextBoyId && nextBoyId !== existing.deliveryBoyId) {
+        newlyAssignedBoyId = nextBoyId;
+      }
     }
 
     if (overrideDeliveryCharge !== undefined && overrideDeliveryCharge !== null) {
@@ -119,9 +144,44 @@ export async function PUT(
       include: {
         items: true,
         deliveryBoy: {
-          select: { id: true, name: true, phone: true },
+          select: { id: true, name: true, phone: true, employeeId: true },
         },
       },
+    });
+
+    if (newlyAssignedBoyId) {
+      await prisma.deliveryAssignment.create({
+        data: {
+          orderId: updated.id,
+          deliveryBoyId: newlyAssignedBoyId,
+          status: 'ASSIGNED',
+        },
+      });
+      await createNotification({
+        targetRole: 'DELIVERY_BOY',
+        targetId: newlyAssignedBoyId,
+        orderCode: updated.orderCode,
+        title: `New Delivery Assigned: ${updated.orderCode}`,
+        body: `Deliver to ${updated.customerName}, ${updated.address}.`,
+      });
+    }
+
+    if (status && status !== existing.status) {
+      await createNotification({
+        targetRole: 'CUSTOMER',
+        orderCode: updated.orderCode,
+        title: `Order ${updated.orderCode}: ${status}`,
+        body: `Your order status is now ${status}.`,
+      });
+    }
+
+    await recordAuditLog({
+      actorRole: 'ADMIN',
+      actorId: admin.userId,
+      action: 'UPDATE_ORDER',
+      entityType: 'Order',
+      entityId: updated.id,
+      details: `Order ${updated.orderCode} updated (${JSON.stringify({ status, deliveryBoyId, overrideDeliveryCharge })})`,
     });
 
     revalidatePath('/admin/orders');
@@ -162,7 +222,7 @@ export async function GET(
       where: { id },
       include: {
         items: true,
-        deliveryBoy: { select: { id: true, name: true, phone: true } },
+        deliveryBoy: { select: { id: true, name: true, phone: true, employeeId: true } },
       },
     });
 
@@ -202,6 +262,14 @@ export async function DELETE(
     await prisma.$transaction(async (tx) => {
       await tx.orderItem.deleteMany({ where: { orderId: id } });
       await tx.order.delete({ where: { id } });
+    });
+
+    await recordAuditLog({
+      actorRole: 'ADMIN',
+      actorId: admin.userId,
+      action: 'DELETE_ORDER',
+      entityType: 'Order',
+      entityId: id,
     });
 
     revalidatePath('/admin/orders');

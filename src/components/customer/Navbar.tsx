@@ -8,6 +8,7 @@ import { ShoppingBag, Phone, Menu, X, Globe } from 'lucide-react';
 import { useCart } from '@/context/CartContext';
 import { useShopSettings } from '@/context/ShopSettingsContext';
 import { useLanguage, type Language } from '@/context/LanguageContext';
+import InstallAppButton from './InstallAppButton';
 
 export default function Navbar() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -104,6 +105,9 @@ export default function Navbar() {
                 </button>
               ))}
             </div>
+
+            {/* Install PWA Button */}
+            <InstallAppButton />
 
             {/* Desktop Call Button */}
             <a

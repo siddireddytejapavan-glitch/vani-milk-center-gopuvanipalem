@@ -14,6 +14,8 @@ import {
 } from '@/lib/delivery';
 import { generateUniqueOrderCode } from '@/lib/orderCode';
 import { checkRateLimit, getClientIp } from '@/lib/rateLimit';
+import { createNotification } from '@/lib/notifications';
+import { recordAuditLog } from '@/lib/audit';
 
 export const dynamic = 'force-dynamic';
 
@@ -33,6 +35,9 @@ export async function POST(request: Request) {
       customerName,
       customerPhone,
       address,
+      landmark,
+      preferredTime,
+      paymentMethod,
       notes,
       items,
       latitude,
@@ -176,8 +181,7 @@ export async function POST(request: Request) {
       (typeof notes === 'string' &&
         /marriage|function|event|party|ceremony/i.test(notes)) ||
         verifiedOrderItems.some(
-          (i) =>
-            /bucket|10\s*kg|20\s*kg/i.test(i.packSize) || i.quantity >= 5
+          (i) => /bucket|10\s*kg|20\s*kg/i.test(i.packSize) || i.quantity >= 5
         )
     );
 
@@ -190,7 +194,6 @@ export async function POST(request: Request) {
     const numLng =
       typeof longitude === 'number' && Number.isFinite(longitude) ? longitude : null;
 
-    // Server-side distance and delivery charge calculation
     const estimate = await estimateServerDelivery({
       shopLat,
       shopLng,
@@ -207,7 +210,7 @@ export async function POST(request: Request) {
       },
     });
 
-    let finalDistanceKm: number | null =
+    const finalDistanceKm: number | null =
       admin && typeof customDistanceKm === 'number' && Number.isFinite(customDistanceKm)
         ? customDistanceKm
         : estimate.distanceKm;
@@ -225,6 +228,7 @@ export async function POST(request: Request) {
       deliveryChargeOverridden = true;
     }
 
+    const validPaymentMethod = paymentMethod === 'UPI' ? 'UPI' : 'COD';
     const grandTotal = subtotalAmount + finalDeliveryCharge;
     const orderCode = await generateUniqueOrderCode();
     const now = new Date();
@@ -234,19 +238,39 @@ export async function POST(request: Request) {
     if (isDatabaseConfigured()) {
       try {
         createdOrder = await prisma.$transaction(async (tx) => {
+          const customer = await tx.customer.upsert({
+            where: { phone: cleanPhone },
+            update: { name: customerName.trim() },
+            create: { name: customerName.trim(), phone: cleanPhone },
+          });
+
+          const assignedBoyId =
+            admin && typeof deliveryBoyId === 'string' && deliveryBoyId
+              ? deliveryBoyId
+              : null;
+
           const order = await tx.order.create({
             data: {
               orderCode,
+              customerId: customer.id,
               customerName: customerName.trim(),
               customerPhone: cleanPhone,
               address: address.trim(),
+              landmark: typeof landmark === 'string' && landmark.trim() ? landmark.trim() : null,
+              preferredTime:
+                typeof preferredTime === 'string' && preferredTime.trim()
+                  ? preferredTime.trim()
+                  : null,
               notes: typeof notes === 'string' && notes.trim() ? notes.trim() : null,
               subtotalAmount,
               distanceKm: finalDistanceKm,
+              estimatedMinutes: estimate.estimatedMinutes,
               deliveryCharge: finalDeliveryCharge,
               deliveryChargeOverridden,
               isFirstOrder: estimate.isFirstOrder,
               totalAmount: grandTotal,
+              paymentMethod: validPaymentMethod,
+              paymentStatus: 'PENDING',
               customerLat: numLat,
               customerLng: numLng,
               shopLat,
@@ -254,7 +278,7 @@ export async function POST(request: Request) {
               status: 'Placed',
               placedAt: now,
               isFunctionOrder,
-              deliveryBoyId: admin && typeof deliveryBoyId === 'string' && deliveryBoyId ? deliveryBoyId : null,
+              deliveryBoyId: assignedBoyId,
               items: {
                 create: verifiedOrderItems.map((vi) => ({
                   productId: vi.productId.startsWith('prod-') ? null : vi.productId,
@@ -266,6 +290,13 @@ export async function POST(request: Request) {
                   totalPrice: vi.totalPrice,
                 })),
               },
+              payments: {
+                create: {
+                  method: validPaymentMethod,
+                  amountInr: grandTotal,
+                  status: 'PENDING',
+                },
+              },
             },
             include: {
               items: true,
@@ -274,6 +305,16 @@ export async function POST(request: Request) {
               },
             },
           });
+
+          if (assignedBoyId) {
+            await tx.deliveryAssignment.create({
+              data: {
+                orderId: order.id,
+                deliveryBoyId: assignedBoyId,
+                status: 'ASSIGNED',
+              },
+            });
+          }
 
           for (const vi of verifiedOrderItems) {
             if (!vi.variantId.startsWith('var-')) {
@@ -286,6 +327,32 @@ export async function POST(request: Request) {
 
           return order;
         });
+
+        await Promise.all([
+          createNotification({
+            targetRole: 'ADMIN',
+            title: `New Order ${orderCode}`,
+            body: `${customerName.trim()} placed an order for ₹${grandTotal} (${validPaymentMethod}).`,
+            orderCode,
+          }),
+          createNotification({
+            targetRole: 'CUSTOMER',
+            orderCode,
+            title: `Order ${orderCode} Placed`,
+            body: 'Your fresh dairy order has been received by Vani Milk Center.',
+          }),
+        ]);
+
+        if (admin) {
+          await recordAuditLog({
+            actorRole: 'ADMIN',
+            actorId: admin.userId,
+            action: 'CREATE_ORDER',
+            entityType: 'Order',
+            entityId: String(createdOrder.id || ''),
+            details: `Created order ${orderCode} (₹${grandTotal})`,
+          });
+        }
       } catch (dbErr) {
         if (process.env.NODE_ENV !== 'production') {
           console.warn('Database write skipped during order creation:', dbErr);
@@ -300,9 +367,13 @@ export async function POST(request: Request) {
         customerName: customerName.trim(),
         customerPhone: cleanPhone,
         address: address.trim(),
+        landmark: landmark || null,
+        preferredTime: preferredTime || null,
+        paymentMethod: validPaymentMethod,
         notes: typeof notes === 'string' && notes.trim() ? notes.trim() : null,
         subtotalAmount,
         distanceKm: finalDistanceKm,
+        estimatedMinutes: estimate.estimatedMinutes,
         deliveryCharge: finalDeliveryCharge,
         isFirstOrder: estimate.isFirstOrder,
         totalAmount: grandTotal,
@@ -339,7 +410,14 @@ export async function POST(request: Request) {
       distanceKm: finalDistanceKm,
       isFirstOrder: estimate.isFirstOrder,
       totalAmount: grandTotal,
-      notes: typeof notes === 'string' ? notes.trim() : null,
+      notes: [
+        landmark ? `Landmark: ${landmark}` : '',
+        preferredTime ? `Preferred time: ${preferredTime}` : '',
+        `Payment: ${validPaymentMethod}`,
+        typeof notes === 'string' ? notes.trim() : '',
+      ]
+        .filter(Boolean)
+        .join(' | '),
       latitude: numLat,
       longitude: numLng,
       trackingUrl,
@@ -357,6 +435,7 @@ export async function POST(request: Request) {
         whatsAppMessage,
         subtotal: subtotalAmount,
         distanceKm: finalDistanceKm,
+        estimatedMinutes: estimate.estimatedMinutes,
         deliveryCharge:
           estimate.status === 'unavailable' && !deliveryChargeOverridden
             ? null
@@ -417,7 +496,7 @@ export async function GET(request: Request) {
       include: {
         items: true,
         deliveryBoy: {
-          select: { id: true, name: true, phone: true },
+          select: { id: true, name: true, phone: true, employeeId: true },
         },
       },
       orderBy: { createdAt: 'desc' },

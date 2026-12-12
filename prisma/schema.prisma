@@ -8,155 +8,439 @@ generator client {
   provider = "prisma-client-js"
 }
 
-model User {
-  id           String   @id @default(cuid())
-  name         String
-  email        String   @unique
-  passwordHash String
-  role         String   @default("ADMIN")
-  createdAt    DateTime @default(now())
+// 1. profiles
+model Profile {
+  id        String   @id @default(cuid())
+  userId    String?  @unique @map("user_id")
+  fullName  String   @map("full_name")
+  phone     String?
+  role      String   @default("CUSTOMER") // CUSTOMER, DELIVERY_BOY, ADMIN
+  avatarUrl String?  @map("avatar_url")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("profiles")
 }
 
+// 2. admin_users
+model User {
+  id           String     @id @default(cuid())
+  name         String
+  email        String     @unique
+  passwordHash String     @map("password_hash")
+  role         String     @default("ADMIN")
+  isActive     Boolean    @default(true) @map("is_active")
+  auditLogs    AuditLog[]
+  createdAt    DateTime   @default(now()) @map("created_at")
+  updatedAt    DateTime   @updatedAt @map("updated_at")
+
+  @@map("admin_users")
+}
+
+// 3. customers
+model Customer {
+  id            String             @id @default(cuid())
+  name          String
+  phone         String             @unique
+  email         String?
+  isVerified    Boolean            @default(false) @map("is_verified")
+  addresses     CustomerAddress[]
+  orders        Order[]
+  subscriptions MilkSubscription[]
+  createdAt     DateTime           @default(now()) @map("created_at")
+  updatedAt     DateTime           @updatedAt @map("updated_at")
+
+  @@index([phone])
+  @@map("customers")
+}
+
+// 4. customer_addresses
+model CustomerAddress {
+  id         String   @id @default(cuid())
+  customerId String   @map("customer_id")
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  label      String   @default("Home")
+  address    String
+  landmark   String?
+  lat        Float?
+  lng        Float?
+  isDefault  Boolean  @default(false) @map("is_default")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  @@index([customerId])
+  @@map("customer_addresses")
+}
+
+// 5. product_categories
 model Category {
   id           String    @id @default(cuid())
   name         String    @unique
   slug         String    @unique
-  displayOrder Int       @default(0)
+  displayOrder Int       @default(0) @map("display_order")
   products     Product[]
-  createdAt    DateTime  @default(now())
+  createdAt    DateTime  @default(now()) @map("created_at")
+
+  @@map("product_categories")
 }
 
+// 6. products
 model Product {
-  id          String           @id @default(cuid())
-  name        String
-  categoryId  String
-  category    Category         @relation(fields: [categoryId], references: [id], onDelete: Cascade)
-  description String
-  quality     String           @default("Fresh Farm Quality")
-  imageUrl    String           @default("/images/default-dairy.jpg")
-  isActive    Boolean          @default(true)
-  isFeatured  Boolean          @default(false)
-  variants    ProductVariant[]
-  orderItems  OrderItem[]
-  createdAt   DateTime         @default(now())
-  updatedAt   DateTime         @updatedAt
+  id            String             @id @default(cuid())
+  name          String
+  categoryId    String             @map("category_id")
+  category      Category           @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  description   String
+  quality       String             @default("Fresh Farm Quality")
+  imageUrl      String             @default("/images/default-dairy.jpg") @map("image_url")
+  isActive      Boolean            @default(true) @map("is_active")
+  isFeatured    Boolean            @default(false) @map("is_featured")
+  variants      ProductVariant[]
+  orderItems    OrderItem[]
+  subscriptions MilkSubscription[]
+  createdAt     DateTime           @default(now()) @map("created_at")
+  updatedAt     DateTime           @updatedAt @map("updated_at")
 
   @@index([categoryId])
   @@index([isActive])
+  @@map("products")
 }
 
+// 7. product_variants
 model ProductVariant {
   id            String      @id @default(cuid())
-  productId     String
+  productId     String      @map("product_id")
   product       Product     @relation(fields: [productId], references: [id], onDelete: Cascade)
-  packSize      String
+  packSize      String      @map("pack_size")
   unit          String      @default("piece")
   price         Float
-  stockQuantity Int         @default(100)
-  isAvailable   Boolean     @default(true)
+  stockQuantity Int         @default(100) @map("stock_quantity")
+  isAvailable   Boolean     @default(true) @map("is_available")
+  inventory     Inventory?
   orderItems    OrderItem[]
-  createdAt     DateTime    @default(now())
-  updatedAt     DateTime    @updatedAt
+  createdAt     DateTime    @default(now()) @map("created_at")
+  updatedAt     DateTime    @updatedAt @map("updated_at")
 
   @@index([productId])
+  @@map("product_variants")
 }
 
+// 8. inventory
+model Inventory {
+  id                String         @id @default(cuid())
+  variantId         String         @unique @map("variant_id")
+  variant           ProductVariant @relation(fields: [variantId], references: [id], onDelete: Cascade)
+  quantityAvailable Int            @default(100) @map("quantity_available")
+  lowStockThreshold Int            @default(15) @map("low_stock_threshold")
+  lastRestockedAt   DateTime?      @map("last_restocked_at")
+  updatedAt         DateTime       @updatedAt @map("updated_at")
+
+  @@index([quantityAvailable])
+  @@map("inventory")
+}
+
+// 9. delivery_boys
 model DeliveryBoy {
-  id             String    @id @default(cuid())
+  id             String               @id @default(cuid())
+  employeeId     String?              @unique @map("employee_id")
   name           String
-  phone          String
-  tokenCode      String?   @unique
-  tokenActive    Boolean   @default(true)
-  tokenCreatedAt DateTime?
-  isActive       Boolean   @default(true)
+  phone          String               @unique
+  address        String?
+  assignedArea   String?              @map("assigned_area")
+  photoUrl       String?              @map("photo_url")
+  passwordHash   String?              @map("password_hash")
+  tokenCode      String?              @unique @map("token_code")
+  tokenActive    Boolean              @default(true) @map("token_active")
+  tokenCreatedAt DateTime?            @map("token_created_at")
+  isActive       Boolean              @default(true) @map("is_active")
+  isOnShift      Boolean              @default(false) @map("is_on_shift")
+  joinedAt       DateTime             @default(now()) @map("joined_at")
+  tokens         DeliveryBoyToken[]
   orders         Order[]
-  createdAt      DateTime  @default(now())
-  updatedAt      DateTime  @updatedAt
+  assignments    DeliveryAssignment[]
+  locations      DeliveryLocation[]
+  createdAt      DateTime             @default(now()) @map("created_at")
+  updatedAt      DateTime             @updatedAt @map("updated_at")
 
   @@index([tokenCode])
+  @@index([employeeId])
   @@index([isActive])
+  @@map("delivery_boys")
 }
 
+// 10. delivery_boy_tokens (single-use hashed expiring activation tokens)
+model DeliveryBoyToken {
+  id            String      @id @default(cuid())
+  deliveryBoyId String      @map("delivery_boy_id")
+  deliveryBoy   DeliveryBoy @relation(fields: [deliveryBoyId], references: [id], onDelete: Cascade)
+  tokenHash     String      @unique @map("token_hash")
+  expiresAt     DateTime    @map("expires_at")
+  usedAt        DateTime?   @map("used_at")
+  revokedAt     DateTime?   @map("revoked_at")
+  createdAt     DateTime    @default(now()) @map("created_at")
+
+  @@index([deliveryBoyId])
+  @@index([tokenHash])
+  @@map("delivery_boy_tokens")
+}
+
+// 11. orders
 model Order {
-  id                       String       @id @default(cuid())
-  orderCode                String       @unique
-  customerName             String
-  customerPhone            String
+  id                       String               @id @default(cuid())
+  orderCode                String               @unique @map("order_code")
+  customerId               String?              @map("customer_id")
+  customer                 Customer?            @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  customerName             String               @map("customer_name")
+  customerPhone            String               @map("customer_phone")
   address                  String
+  landmark                 String?
+  preferredTime            String?              @map("preferred_time")
   notes                    String?
-  subtotalAmount           Float        @default(0)
-  distanceKm               Float?
-  deliveryCharge           Float        @default(0)
-  deliveryChargeOverridden Boolean      @default(false)
-  isFirstOrder             Boolean      @default(true)
-  totalAmount              Float
-  customerLat              Float?
-  customerLng              Float?
-  shopLat                  Float?
-  shopLng                  Float?
-  deliveryLat              Float?
-  deliveryLng              Float?
-  deliveryUpdatedAt        DateTime?
-  status                   String       @default("Placed") // Placed, Packed, Out for delivery, Delivered, Cancelled
-  placedAt                 DateTime     @default(now())
-  packedAt                 DateTime?
-  outForDeliveryAt         DateTime?
-  deliveredAt              DateTime?
-  cancelledAt              DateTime?
-  isFunctionOrder          Boolean      @default(false)
-  deliveryBoyId            String?
-  deliveryBoy              DeliveryBoy? @relation(fields: [deliveryBoyId], references: [id], onDelete: SetNull)
+  subtotalAmount           Float                @default(0) @map("subtotal_amount")
+  discountAmount           Float                @default(0) @map("discount_amount")
+  distanceKm               Float?               @map("distance_km")
+  estimatedMinutes         Int?                 @map("estimated_minutes")
+  deliveryCharge           Float                @default(0) @map("delivery_charge")
+  deliveryChargeOverridden Boolean              @default(false) @map("delivery_charge_overridden")
+  isFirstOrder             Boolean              @default(true) @map("is_first_order")
+  totalAmount              Float                @map("total_amount")
+  paymentMethod            String               @default("COD") @map("payment_method") // COD, UPI
+  paymentStatus            String               @default("PENDING") @map("payment_status") // PENDING, PAID, FAILED
+  customerLat              Float?               @map("customer_lat")
+  customerLng              Float?               @map("customer_lng")
+  shopLat                  Float?               @map("shop_lat")
+  shopLng                  Float?               @map("shop_lng")
+  deliveryLat              Float?               @map("delivery_lat")
+  deliveryLng              Float?               @map("delivery_lng")
+  deliveryUpdatedAt        DateTime?            @map("delivery_updated_at")
+  status                   String               @default("Placed") // Placed, Packed, Out for delivery, Delivered, Cancelled, Failed
+  failureReason            String?              @map("failure_reason")
+  placedAt                 DateTime             @default(now()) @map("placed_at")
+  packedAt                 DateTime?            @map("packed_at")
+  outForDeliveryAt         DateTime?            @map("out_for_delivery_at")
+  deliveredAt              DateTime?            @map("delivered_at")
+  cancelledAt              DateTime?            @map("cancelled_at")
+  isFunctionOrder          Boolean              @default(false) @map("is_function_order")
+  deliveryBoyId            String?              @map("delivery_boy_id")
+  deliveryBoy              DeliveryBoy?         @relation(fields: [deliveryBoyId], references: [id], onDelete: SetNull)
   items                    OrderItem[]
-  createdAt                DateTime     @default(now())
-  updatedAt                DateTime     @updatedAt
+  assignments              DeliveryAssignment[]
+  locations                DeliveryLocation[]
+  payments                 Payment[]
+  createdAt                DateTime             @default(now()) @map("created_at")
+  updatedAt                DateTime             @updatedAt @map("updated_at")
 
   @@index([orderCode])
+  @@index([customerId])
   @@index([customerPhone])
   @@index([deliveryBoyId])
   @@index([status])
   @@index([createdAt])
+  @@map("orders")
 }
 
+// 12. order_items
 model OrderItem {
   id          String          @id @default(cuid())
-  orderId     String
+  orderId     String          @map("order_id")
   order       Order           @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  productId   String?
+  productId   String?         @map("product_id")
   product     Product?        @relation(fields: [productId], references: [id], onDelete: SetNull)
-  variantId   String?
+  variantId   String?         @map("variant_id")
   variant     ProductVariant? @relation(fields: [variantId], references: [id], onDelete: SetNull)
-  productName String
-  packSize    String
+  productName String          @map("product_name")
+  packSize    String          @map("pack_size")
   quantity    Int
-  unitPrice   Float
-  totalPrice  Float
+  unitPrice   Float           @map("unit_price")
+  totalPrice  Float           @map("total_price")
 
   @@index([orderId])
+  @@map("order_items")
 }
 
+// 13. delivery_assignments
+model DeliveryAssignment {
+  id            String      @id @default(cuid())
+  orderId       String      @map("order_id")
+  order         Order       @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  deliveryBoyId String      @map("delivery_boy_id")
+  deliveryBoy   DeliveryBoy @relation(fields: [deliveryBoyId], references: [id], onDelete: Cascade)
+  status        String      @default("ASSIGNED") // ASSIGNED, ACCEPTED, REJECTED, PICKED_UP, OUT_FOR_DELIVERY, DELIVERED, FAILED
+  failureReason String?     @map("failure_reason")
+  assignedAt    DateTime    @default(now()) @map("assigned_at")
+  acceptedAt    DateTime?   @map("accepted_at")
+  pickedUpAt    DateTime?   @map("picked_up_at")
+  completedAt   DateTime?   @map("completed_at")
+
+  @@index([orderId])
+  @@index([deliveryBoyId])
+  @@map("delivery_assignments")
+}
+
+// 14. delivery_locations
+model DeliveryLocation {
+  id            String      @id @default(cuid())
+  orderId       String?     @map("order_id")
+  order         Order?      @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  deliveryBoyId String      @map("delivery_boy_id")
+  deliveryBoy   DeliveryBoy @relation(fields: [deliveryBoyId], references: [id], onDelete: Cascade)
+  lat           Float
+  lng           Float
+  accuracyM     Float?      @map("accuracy_m")
+  recordedAt    DateTime    @default(now()) @map("recorded_at")
+
+  @@index([orderId])
+  @@index([deliveryBoyId])
+  @@index([recordedAt])
+  @@map("delivery_locations")
+}
+
+// 15. delivery_fee_rules
+model DeliveryFeeRule {
+  id          String   @id @default(cuid())
+  name        String
+  minKm       Float    @map("min_km")
+  maxKm       Float    @map("max_km")
+  feeInr      Float    @map("fee_inr")
+  isFirstOnly Boolean  @default(false) @map("is_first_only")
+  isActive    Boolean  @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@index([isActive])
+  @@map("delivery_fee_rules")
+}
+
+// 16. milk_subscriptions
+model MilkSubscription {
+  id            String                 @id @default(cuid())
+  customerId    String?                @map("customer_id")
+  customer      Customer?              @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  productId     String?                @map("product_id")
+  product       Product?               @relation(fields: [productId], references: [id], onDelete: SetNull)
+  customerName  String                 @map("customer_name")
+  customerPhone String                 @map("customer_phone")
+  address       String
+  milkType      String                 @default("Cow & Buffalo Milk") @map("milk_type")
+  dailyQtyLabel String                 @default("1 Litre") @map("daily_qty_label")
+  deliverySlot  String                 @default("Morning") @map("delivery_slot") // Morning, Evening, Both
+  monthlyAmount Float                  @default(2100) @map("monthly_amount")
+  paymentStatus String                 @default("PENDING") @map("payment_status")
+  status        String                 @default("ACTIVE") // ACTIVE, PAUSED, CANCELLED
+  startDate     DateTime               @map("start_date")
+  endDate       DateTime?              @map("end_date")
+  deliveries    SubscriptionDelivery[]
+  createdAt     DateTime               @default(now()) @map("created_at")
+  updatedAt     DateTime               @updatedAt @map("updated_at")
+
+  @@index([customerPhone])
+  @@index([status])
+  @@map("milk_subscriptions")
+}
+
+// 17. subscription_deliveries
+model SubscriptionDelivery {
+  id             String           @id @default(cuid())
+  subscriptionId String           @map("subscription_id")
+  subscription   MilkSubscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+  deliveryDate   DateTime         @map("delivery_date")
+  slot           String           @default("Morning")
+  status         String           @default("SCHEDULED") // SCHEDULED, DELIVERED, SKIPPED
+  deliveredAt    DateTime?        @map("delivered_at")
+
+  @@unique([subscriptionId, deliveryDate, slot])
+  @@index([deliveryDate])
+  @@map("subscription_deliveries")
+}
+
+// 18. payments
+model Payment {
+  id          String   @id @default(cuid())
+  orderId     String   @map("order_id")
+  order       Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  method      String   @default("COD") // COD, UPI, ONLINE
+  amountInr   Float    @map("amount_inr")
+  status      String   @default("PENDING") // PENDING, VERIFIED, FAILED
+  providerRef String?  @map("provider_ref")
+  verifiedAt  DateTime? @map("verified_at")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@index([orderId])
+  @@map("payments")
+}
+
+// 19. notifications
+model Notification {
+  id         String    @id @default(cuid())
+  targetRole String    @map("target_role") // CUSTOMER, DELIVERY_BOY, ADMIN
+  targetId   String?   @map("target_id")
+  title      String
+  body       String
+  orderCode  String?   @map("order_code")
+  isRead     Boolean   @default(false) @map("is_read")
+  createdAt  DateTime  @default(now()) @map("created_at")
+
+  @@index([targetRole, targetId])
+  @@index([createdAt])
+  @@map("notifications")
+}
+
+// 20. shop_settings
 model ShopSettings {
   id                   String   @id @default("default-settings")
-  shopName             String   @default("Vani Milk Center, Gopuvanipalem")
+  shopName             String   @default("Vani Milk Center, Gopuvanipalem") @map("shop_name")
   phone                String   @default("7995597719")
-  whatsappNumber       String   @default("917995597719")
+  whatsappNumber       String   @default("917995597719") @map("whatsapp_number")
   address              String   @default("Main Road, Gopuvanipalem, Andhra Pradesh 521002 (Plus Code: 659J+CX2)")
   landmark             String   @default("Main Road, Near Village Center, Gopuvanipalem")
-  openingHours         String   @default("5:00 AM – 10:00 PM")
-  openHour             Int      @default(5)
-  closeHour            Int      @default(22)
-  googleMapsUrl        String   @default("https://www.google.com/maps/search/?api=1&query=659J%2BCX2+Vani+milk%2C+Gopuvanipalem%2C+Andhra+Pradesh+521002")
-  googleReviewUrl      String   @default("https://www.google.com/maps/search/?api=1&query=659J%2BCX2+Vani+milk%2C+Gopuvanipalem%2C+Andhra+Pradesh+521002")
-  logoUrl              String   @default("/images/shop-logo.svg")
-  aboutDescription     String   @default("Family-run dairy in Gopuvanipalem serving pure cow and buffalo milk, thick set curd, and function curd buckets every day.")
-  bannerText           String   @default("Fresh milk and curd, every day")
-  todayMilkPrice       Float    @default(70)
-  todayCurdPrice       Float    @default(70)
-  shopLat              Float    @default(16.4307)
-  shopLng              Float    @default(81.1167)
-  freeDeliveryKm       Float    @default(1)
-  perKmRate            Float    @default(8)
-  minDeliveryCharge    Float    @default(10)
-  maxDeliveryKm        Float    @default(10)
-  repeatFreeZoneCharge Float    @default(0)
-  updatedAt            DateTime @updatedAt
+  openingHours         String   @default("5:00 AM – 10:00 PM") @map("opening_hours")
+  openHour             Int      @default(5) @map("open_hour")
+  closeHour            Int      @default(22) @map("close_hour")
+  googleMapsUrl        String   @default("https://www.google.com/maps/search/?api=1&query=659J%2BCX2+Vani+milk%2C+Gopuvanipalem%2C+Andhra+Pradesh+521002") @map("google_maps_url")
+  googleReviewUrl      String   @default("https://www.google.com/maps/search/?api=1&query=659J%2BCX2+Vani+milk%2C+Gopuvanipalem%2C+Andhra+Pradesh+521002") @map("google_review_url")
+  logoUrl              String   @default("/images/shop-logo.svg") @map("logo_url")
+  aboutDescription     String   @default("Family-run dairy in Gopuvanipalem serving pure cow and buffalo milk, thick set curd, and function curd buckets every day.") @map("about_description")
+  bannerText           String   @default("Fresh milk and curd, every day") @map("banner_text")
+  todayMilkPrice       Float    @default(70) @map("today_milk_price")
+  todayCurdPrice       Float    @default(70) @map("today_curd_price")
+  shopLat              Float    @default(16.4307) @map("shop_lat")
+  shopLng              Float    @default(81.1167) @map("shop_lng")
+  freeDeliveryKm       Float    @default(1) @map("free_delivery_km")
+  perKmRate            Float    @default(8) @map("per_km_rate")
+  minDeliveryCharge    Float    @default(10) @map("min_delivery_charge")
+  maxDeliveryKm        Float    @default(10) @map("max_delivery_km")
+  repeatFreeZoneCharge Float    @default(0) @map("repeat_free_zone_charge")
+  allowGuestCheckout   Boolean  @default(true) @map("allow_guest_checkout")
+  updatedAt            DateTime @updatedAt @map("updated_at")
+
+  @@map("shop_settings")
+}
+
+// 21. audit_logs
+model AuditLog {
+  id         String   @id @default(cuid())
+  actorRole  String   @map("actor_role") // ADMIN, DELIVERY_BOY, SYSTEM
+  actorId    String?  @map("actor_id")
+  adminUser  User?    @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  action     String
+  entityType String   @map("entity_type")
+  entityId   String?  @map("entity_id")
+  details    String?
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  @@index([entityType, entityId])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
+
+// 22. reviews
+model Review {
+  id         String   @id @default(cuid())
+  authorName String   @map("author_name")
+  village    String   @default("Gopuvanipalem")
+  rating     Int      @default(5)
+  comment    String
+  isApproved Boolean  @default(true) @map("is_approved")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  @@index([isApproved])
+  @@map("reviews")
 }

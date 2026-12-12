@@ -15,7 +15,19 @@ import {
   RefreshCw,
   IndianRupee,
   Truck,
+  Plus,
+  Trash2,
 } from 'lucide-react';
+
+interface FeeRuleItem {
+  id: string;
+  name: string;
+  minKm: number;
+  maxKm: number;
+  feeInr: number;
+  isFirstOnly: boolean;
+  isActive: boolean;
+}
 
 export default function SettingsForm({
   initialSettings,
@@ -83,6 +95,13 @@ export default function SettingsForm({
   const [newPassword, setNewPassword] = useState('');
   const [isSavingProfile, setIsSavingProfile] = useState(false);
 
+  const [feeRules, setFeeRules] = useState<FeeRuleItem[]>([]);
+  const [ruleName, setRuleName] = useState('');
+  const [ruleMinKm, setRuleMinKm] = useState('1');
+  const [ruleMaxKm, setRuleMaxKm] = useState('3');
+  const [ruleFeeInr, setRuleFeeInr] = useState('20');
+  const [savingRule, setSavingRule] = useState(false);
+
   const notify = (text: string, type: 'success' | 'error' = 'success') => {
     setNotification({ text, type });
     setTimeout(() => setNotification(null), 4000);
@@ -103,7 +122,54 @@ export default function SettingsForm({
         }
       })
       .catch(() => {});
+
+    fetch('/api/admin/delivery-rules')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.rules) setFeeRules(d.rules);
+      })
+      .catch(() => {});
   }, []);
+
+  const handleAddRule = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingRule(true);
+    try {
+      const res = await fetch('/api/admin/delivery-rules', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: ruleName.trim(),
+          minKm: Number(ruleMinKm),
+          maxKm: Number(ruleMaxKm),
+          feeInr: Number(ruleFeeInr),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to add rule');
+      setFeeRules((prev) => [...prev, data.rule]);
+      setRuleName('');
+      notify('Custom distance slab added.');
+    } catch (err: unknown) {
+      notify(err instanceof Error ? err.message : 'Failed to add slab', 'error');
+    } finally {
+      setSavingRule(false);
+    }
+  };
+
+  const handleDeleteRule = async (id: string) => {
+    try {
+      const res = await fetch(`/api/admin/delivery-rules?id=${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+      });
+      if (res.ok) {
+        setFeeRules((prev) => prev.filter((r) => r.id !== id));
+        notify('Slab deleted.');
+      }
+    } catch {
+      notify('Delete failed', 'error');
+    }
+  };
 
   const handleDetectShopLocation = () => {
     if (!navigator.geolocation) return;
@@ -532,6 +598,91 @@ export default function SettingsForm({
           <span>Save All Shop &amp; Delivery Settings</span>
         </button>
       </form>
+
+      {/* Optional Distance Slabs (delivery_fee_rules) */}
+      <div className="bg-white rounded-3xl border border-slate-200 p-6 shadow-xs space-y-4">
+        <div>
+          <h3 className="font-extrabold text-base text-slate-900">
+            Custom Distance Fee Slabs (Optional)
+          </h3>
+          <p className="text-xs text-slate-500 mt-0.5">
+            If configured, matching slabs override the per-km calculation beyond the free 1 km first-order zone.
+          </p>
+        </div>
+
+        <form onSubmit={handleAddRule} className="grid grid-cols-1 sm:grid-cols-5 gap-2.5">
+          <input
+            type="text"
+            required
+            value={ruleName}
+            onChange={(e) => setRuleName(e.target.value)}
+            placeholder="Slab Name (e.g. 1-2 km)"
+            className="sm:col-span-2 px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-medium"
+          />
+          <input
+            type="number"
+            step="0.5"
+            min="0"
+            required
+            value={ruleMinKm}
+            onChange={(e) => setRuleMinKm(e.target.value)}
+            placeholder="Min km"
+            className="px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold"
+          />
+          <input
+            type="number"
+            step="0.5"
+            min="0.5"
+            required
+            value={ruleMaxKm}
+            onChange={(e) => setRuleMaxKm(e.target.value)}
+            placeholder="Max km"
+            className="px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold"
+          />
+          <div className="flex gap-2">
+            <input
+              type="number"
+              min="0"
+              required
+              value={ruleFeeInr}
+              onChange={(e) => setRuleFeeInr(e.target.value)}
+              placeholder="₹ Fee"
+              className="w-20 px-2.5 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold"
+            />
+            <button
+              type="submit"
+              disabled={savingRule}
+              className="flex-1 inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl bg-[#1E5FA8] text-white text-xs font-bold cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Add</span>
+            </button>
+          </div>
+        </form>
+
+        {feeRules.length > 0 && (
+          <div className="divide-y divide-slate-100 text-xs">
+            {feeRules.map((rule) => (
+              <div key={rule.id} className="py-2.5 flex items-center justify-between gap-2">
+                <div>
+                  <span className="font-bold text-slate-900">{rule.name}</span>{' '}
+                  <span className="text-slate-500">
+                    ({rule.minKm} – {rule.maxKm} km) → ₹{rule.feeInr}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleDeleteRule(rule.id)}
+                  className="p-1.5 text-slate-400 hover:text-rose-600 cursor-pointer"
+                  aria-label="Delete rule"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
 
       {/* Database Sync Card */}
       <div className="bg-slate-900 text-white rounded-3xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">

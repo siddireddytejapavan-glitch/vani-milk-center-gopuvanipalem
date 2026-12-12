@@ -39,3 +39,14 @@ public/images/products/pics/
 
 # Vercel local config folder (NOT vercel.json)
 .vercel
+
+# Playwright test artifacts
+test-results/
+playwright-report/
+blob-report/
+
+# Desktop & Capacitor generated outputs
+desktop/node_modules/
+desktop/dist/
+android-customer/
+android-delivery/

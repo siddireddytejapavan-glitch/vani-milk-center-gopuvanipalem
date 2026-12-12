@@ -3,54 +3,12 @@ import { prisma, isDatabaseConfigured } from '@/lib/db';
 import {
   DELIVERY_COOKIE_NAME,
   getAuthenticatedDeliveryBoy,
+  getScopedOrdersForBoy,
   signDeliveryCookie,
 } from '@/lib/deliveryAuth';
 import { checkRateLimit, getClientIp } from '@/lib/rateLimit';
 
 export const dynamic = 'force-dynamic';
-
-async function getScopedOrdersForBoy(deliveryBoyId: string) {
-  const startOfDay = new Date();
-  startOfDay.setHours(0, 0, 0, 0);
-
-  return prisma.order.findMany({
-    where: {
-      deliveryBoyId,
-      status: { not: 'Cancelled' },
-      OR: [
-        { status: { in: ['Placed', 'Packed', 'Out for delivery'] } },
-        { createdAt: { gte: startOfDay } },
-      ],
-    },
-    select: {
-      id: true,
-      orderCode: true,
-      customerName: true,
-      customerPhone: true,
-      address: true,
-      customerLat: true,
-      customerLng: true,
-      shopLat: true,
-      shopLng: true,
-      status: true,
-      placedAt: true,
-      packedAt: true,
-      outForDeliveryAt: true,
-      deliveredAt: true,
-      notes: true,
-      // Explicitly omit totalAmount, subtotalAmount, deliveryCharge, and item prices
-      items: {
-        select: {
-          id: true,
-          productName: true,
-          packSize: true,
-          quantity: true,
-        },
-      },
-    },
-    orderBy: { createdAt: 'desc' },
-  });
-}
 
 export async function GET() {
   const boy = await getAuthenticatedDeliveryBoy();
@@ -61,7 +19,12 @@ export async function GET() {
   const orders = await getScopedOrdersForBoy(boy.id);
   return NextResponse.json({
     authenticated: true,
-    deliveryBoy: { id: boy.id, name: boy.name },
+    deliveryBoy: {
+      id: boy.id,
+      employeeId: boy.employeeId,
+      name: boy.name,
+      isOnShift: boy.isOnShift,
+    },
     orders,
   });
 }
@@ -79,7 +42,7 @@ export async function POST(request: Request) {
   try {
     if (!isDatabaseConfigured()) {
       return NextResponse.json(
-        { error: 'Database not connected.' },
+        { error: 'Service temporarily unavailable.' },
         { status: 503 }
       );
     }
@@ -89,7 +52,7 @@ export async function POST(request: Request) {
       .trim()
       .toUpperCase();
 
-    if (!tokenCode || tokenCode.length < 4 || tokenCode.length > 16) {
+    if (!tokenCode || tokenCode.length < 4 || tokenCode.length > 24) {
       return NextResponse.json({ error: 'Invalid token' }, { status: 401 });
     }
 
@@ -101,7 +64,9 @@ export async function POST(request: Request) {
       },
       select: {
         id: true,
+        employeeId: true,
         name: true,
+        isOnShift: true,
         tokenCode: true,
       },
     });
@@ -113,12 +78,17 @@ export async function POST(request: Request) {
     const orders = await getScopedOrdersForBoy(boy.id);
     const cookieVal = signDeliveryCookie({
       deliveryBoyId: boy.id,
-      tokenCode: boy.tokenCode,
+      sessionVersion: boy.tokenCode,
     });
 
     const res = NextResponse.json({
       authenticated: true,
-      deliveryBoy: { id: boy.id, name: boy.name },
+      deliveryBoy: {
+        id: boy.id,
+        employeeId: boy.employeeId,
+        name: boy.name,
+        isOnShift: boy.isOnShift,
+      },
       orders,
     });
 
@@ -135,7 +105,7 @@ export async function POST(request: Request) {
     return res;
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);
-    if (msg.includes('ENOTFOUND') || msg.includes('P1001') || msg.includes('Can\'t reach')) {
+    if (msg.includes('ENOTFOUND') || msg.includes('P1001') || msg.includes("Can't reach")) {
       return NextResponse.json(
         { error: 'Service temporarily unavailable. Please try again shortly.' },
         { status: 503 }

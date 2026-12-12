@@ -30,6 +30,7 @@ import { formatINR } from '@/lib/utils';
 interface EstimateState {
   status: 'ok' | 'out_of_range' | 'unavailable';
   distanceKm: number | null;
+  estimatedMinutes?: number | null;
   deliveryCharge: number | null;
   isFirstOrder: boolean;
   isFreeDelivery: boolean;
@@ -46,6 +47,9 @@ export default function CartCheckoutPage() {
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
   const [address, setAddress] = useState('');
+  const [landmark, setLandmark] = useState('');
+  const [preferredTime, setPreferredTime] = useState('Morning (6 AM - 8 AM)');
+  const [paymentMethod, setPaymentMethod] = useState<'COD' | 'UPI'>('COD');
   const [notes, setNotes] = useState('');
 
   const [isLocating, setIsLocating] = useState(false);
@@ -66,6 +70,7 @@ export default function CartCheckoutPage() {
     whatsAppMessage: string;
     subtotal: number;
     distanceKm: number | null;
+    estimatedMinutes?: number | null;
     deliveryCharge: number | null;
     grandTotal: number;
     isFirstOrder: boolean;
@@ -178,6 +183,9 @@ export default function CartCheckoutPage() {
           customerName: customerName.trim(),
           customerPhone: cleanPhone,
           address: address.trim(),
+          landmark: landmark.trim() || undefined,
+          preferredTime: preferredTime || undefined,
+          paymentMethod,
           notes: notes.trim() || undefined,
           latitude: gpsLocation?.lat,
           longitude: gpsLocation?.lng,
@@ -200,6 +208,7 @@ export default function CartCheckoutPage() {
         whatsAppMessage: data.whatsAppMessage,
         subtotal: data.subtotal,
         distanceKm: data.distanceKm,
+        estimatedMinutes: data.estimatedMinutes ?? null,
         deliveryCharge: data.deliveryCharge,
         grandTotal: data.grandTotal,
         isFirstOrder: data.isFirstOrder,
@@ -279,6 +288,7 @@ export default function CartCheckoutPage() {
                     <span className="text-[#1F2933]/75">{t('track.distance')}</span>
                     <span className="font-bold">
                       {completedOrder.distanceKm.toFixed(1)} km {t('cart.distanceFromShop')}
+                      {completedOrder.estimatedMinutes ? ` (~${completedOrder.estimatedMinutes} min)` : ''}
                     </span>
                   </div>
                 )}
@@ -430,6 +440,7 @@ export default function CartCheckoutPage() {
                           <span>{t('track.distance')}</span>
                           <span className="font-bold">
                             {estimate.distanceKm.toFixed(1)} km {t('cart.distanceFromShop')}
+                            {estimate.estimatedMinutes ? ` · ~${estimate.estimatedMinutes} min` : ''}
                           </span>
                         </div>
                       )}
@@ -573,6 +584,60 @@ export default function CartCheckoutPage() {
                         placeholder="16.4307, 81.1167"
                         className="w-full min-h-[44px] pl-9 pr-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-mono text-[#1F2933]"
                       />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label htmlFor="cart-landmark" className="block text-xs font-bold text-[#1F2933]/80 mb-1.5">
+                      {t('cart.landmark')}
+                    </label>
+                    <input
+                      id="cart-landmark"
+                      type="text"
+                      value={landmark}
+                      onChange={(e) => setLandmark(e.target.value)}
+                      placeholder={t('cart.landmarkPlaceholder')}
+                      className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-slate-50 border border-slate-200 text-sm text-[#1F2933]"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label htmlFor="cart-preferred-time" className="block text-xs font-bold text-[#1F2933]/80 mb-1.5">
+                        {t('cart.preferredTime')}
+                      </label>
+                      <select
+                        id="cart-preferred-time"
+                        value={preferredTime}
+                        onChange={(e) => setPreferredTime(e.target.value)}
+                        className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-semibold text-[#1F2933]"
+                      >
+                        <option value="Morning (6 AM - 8 AM)">Morning (6 AM - 8 AM)</option>
+                        <option value="Afternoon (12 PM - 2 PM)">Afternoon (12 PM - 2 PM)</option>
+                        <option value="Evening (5 PM - 7 PM)">Evening (5 PM - 7 PM)</option>
+                        <option value="Immediate / ASAP">Immediate / ASAP</option>
+                      </select>
+                    </div>
+                    <div>
+                      <span className="block text-xs font-bold text-[#1F2933]/80 mb-1.5">
+                        {t('cart.paymentMethod')}
+                      </span>
+                      <div className="grid grid-cols-2 gap-2">
+                        {(['COD', 'UPI'] as const).map((method) => (
+                          <button
+                            key={method}
+                            type="button"
+                            onClick={() => setPaymentMethod(method)}
+                            className={`min-h-[44px] px-2.5 py-2 rounded-xl text-xs font-bold border cursor-pointer transition-colors ${
+                              paymentMethod === method
+                                ? 'bg-[#EAF2FB] border-[#1E5FA8] text-[#1E5FA8]'
+                                : 'bg-slate-50 border-slate-200 text-[#1F2933]/80'
+                            }`}
+                          >
+                            {method === 'COD' ? t('cart.cod') : t('cart.upi')}
+                          </button>
+                        ))}
+                      </div>
                     </div>
                   </div>
 

@@ -30,6 +30,16 @@ const siteUrl = process.env.NEXT_PUBLIC_SITE_URL
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
+  manifest: '/manifest.webmanifest',
+  icons: {
+    icon: '/icons/icon-192.png',
+    apple: '/icons/icon-192.png',
+  },
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: 'default',
+    title: 'Vani Milk Center',
+  },
   title: {
     default: 'వాణీ మిల్క్ సెంటర్, గోపువానిపాలెం | Vani Milk Center — Fresh Milk & Curd',
     template: '%s | Vani Milk Center, Gopuvanipalem',

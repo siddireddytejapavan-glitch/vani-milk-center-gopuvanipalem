@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { MessageCircle, Truck, AlertCircle } from 'lucide-react';
+import { MessageCircle, Truck, AlertCircle, CheckCircle2, Loader2 } from 'lucide-react';
 import { useShopSettings } from '@/context/ShopSettingsContext';
 import { useLanguage } from '@/context/LanguageContext';
 import { generateWhatsAppLink } from '@/lib/whatsapp';
@@ -12,15 +12,20 @@ export default function SubscriptionSection() {
 
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
+  const [milkType, setMilkType] = useState('Cow Milk');
   const [dailyQty, setDailyQty] = useState('1 Litre');
   const [slot, setSlot] = useState('Morning');
   const [startDate, setStartDate] = useState('');
+  const [endDate, setEndDate] = useState('');
   const [address, setAddress] = useState('');
   const [error, setError] = useState('');
+  const [savedNotice, setSavedNotice] = useState('');
+  const [submitting, setSubmitting] = useState(false);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    setSavedNotice('');
 
     if (!name.trim()) {
       setError(t('cart.errName'));
@@ -36,13 +41,38 @@ export default function SubscriptionSection() {
       return;
     }
 
+    setSubmitting(true);
+    try {
+      await fetch('/api/subscriptions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          customerName: name.trim(),
+          customerPhone: cleanPhone,
+          address: address.trim(),
+          milkType,
+          dailyQtyLabel: dailyQty,
+          deliverySlot: slot,
+          startDate: startDate || undefined,
+          endDate: endDate || undefined,
+        }),
+      });
+      setSavedNotice(t('sub.savedSuccess'));
+    } catch {
+      // Proceed to WhatsApp even if offline
+    } finally {
+      setSubmitting(false);
+    }
+
     const msg =
-      `🥛 *Monthly Milk Subscription / Daily Home Delivery — ${settings.shopName}*\n\n` +
+      `🥛 *Monthly Milk Subscription — ${settings.shopName}*\n\n` +
       `👤 *Name:* ${name.trim()}\n` +
       `📞 *Phone:* ${cleanPhone}\n` +
+      `🐮 *Milk Type:* ${milkType}\n` +
       `🥛 *Daily Quantity:* ${dailyQty}\n` +
       `⏰ *Preferred Time:* ${slot}\n` +
       (startDate ? `📅 *Start Date:* ${startDate}\n` : '') +
+      (endDate ? `📅 *End Date:* ${endDate}\n` : '') +
       `📍 *Address:* ${address.trim()}\n\n` +
       `Please start daily milk delivery.`;
 
@@ -77,6 +107,13 @@ export default function SubscriptionSection() {
             </div>
           )}
 
+          {savedNotice && (
+            <div className="p-3.5 rounded-2xl bg-[#E9F7EF] border border-emerald-200 text-[#237D47] text-sm font-bold flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>{savedNotice}</span>
+            </div>
+          )}
+
           <form onSubmit={handleSubmit} className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label htmlFor="sub-name" className="block text-xs font-bold text-[#1F2933] mb-1.5">
@@ -107,6 +144,22 @@ export default function SubscriptionSection() {
                 placeholder={t('cart.phonePlaceholder')}
                 className="w-full min-h-[48px] px-3.5 py-2.5 rounded-xl bg-white border border-slate-200 text-sm text-[#1F2933] font-medium"
               />
+            </div>
+
+            <div>
+              <label htmlFor="sub-milk-type" className="block text-xs font-bold text-[#1F2933] mb-1.5">
+                {t('sub.milkType')}
+              </label>
+              <select
+                id="sub-milk-type"
+                value={milkType}
+                onChange={(e) => setMilkType(e.target.value)}
+                className="w-full min-h-[48px] px-3.5 py-2.5 rounded-xl bg-white border border-slate-200 text-sm text-[#1F2933] font-medium"
+              >
+                <option value="Cow Milk">{t('sub.cowMilk')}</option>
+                <option value="Buffalo Milk">{t('sub.buffaloMilk')}</option>
+                <option value="Cow & Buffalo Milk">{t('sub.bothMilk')}</option>
+              </select>
             </div>
 
             <div>
@@ -157,6 +210,19 @@ export default function SubscriptionSection() {
             </div>
 
             <div>
+              <label htmlFor="sub-end" className="block text-xs font-bold text-[#1F2933] mb-1.5">
+                {t('sub.endDate')}
+              </label>
+              <input
+                id="sub-end"
+                type="date"
+                value={endDate}
+                onChange={(e) => setEndDate(e.target.value)}
+                className="w-full min-h-[48px] px-3.5 py-2.5 rounded-xl bg-white border border-slate-200 text-sm text-[#1F2933] font-medium"
+              />
+            </div>
+
+            <div>
               <label htmlFor="sub-address" className="block text-xs font-bold text-[#1F2933] mb-1.5">
                 {t('sub.villageAddress')} *
               </label>
@@ -174,9 +240,14 @@ export default function SubscriptionSection() {
             <div className="sm:col-span-2 pt-2">
               <button
                 type="submit"
-                className="w-full min-h-[52px] flex items-center justify-center gap-2.5 px-6 py-3.5 rounded-2xl bg-[#2E9E5B] hover:bg-[#237D47] text-white font-bold text-base shadow transition-colors cursor-pointer"
+                disabled={submitting}
+                className="w-full min-h-[52px] flex items-center justify-center gap-2.5 px-6 py-3.5 rounded-2xl bg-[#218048] hover:bg-[#1B6A3B] text-white font-bold text-base shadow transition-colors cursor-pointer disabled:opacity-50"
               >
-                <MessageCircle className="w-5 h-5 fill-white" aria-hidden="true" />
+                {submitting ? (
+                  <Loader2 className="w-5 h-5 animate-spin" aria-hidden="true" />
+                ) : (
+                  <MessageCircle className="w-5 h-5 fill-white" aria-hidden="true" />
+                )}
                 <span>{t('sub.submit')}</span>
               </button>
             </div>

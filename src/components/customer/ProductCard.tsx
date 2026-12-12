@@ -2,7 +2,9 @@
 
 import React, { useState } from 'react';
 import Image from 'next/image';
-import { Plus, Minus, ShoppingCart, Check, MessageCircle } from 'lucide-react';
+import { useRouter } from 'next/navigation';
+import { Plus, Minus, ShoppingCart, Check, MessageCircle, Zap } from 'lucide-react';
+import { motion, useReducedMotion } from 'framer-motion';
 import { useCart } from '@/context/CartContext';
 import { useLanguage } from '@/context/LanguageContext';
 import { useShopSettings } from '@/context/ShopSettingsContext';
@@ -39,7 +41,9 @@ export interface ProductType {
 }
 
 export default function ProductCard({ product }: { product: ProductType }) {
-  const { addItem } = useCart();
+  const router = useRouter();
+  const shouldReduceMotion = useReducedMotion();
+  const { addItem, setIsDrawerOpen } = useCart();
   const { language, t } = useLanguage();
   const { settings } = useShopSettings();
   const [selectedVariantIndex, setSelectedVariantIndex] = useState(0);
@@ -66,10 +70,9 @@ export default function ProductCard({ product }: { product: ProductType }) {
   const isOutOfStock = !isVariantAvailable(currentVariant);
   const isPriceOnRequest = !currentVariant || currentVariant.price <= 0;
 
-  const handleAddToCart = () => {
-    if (!currentVariant || isOutOfStock || isPriceOnRequest) return;
-
-    addItem({
+  const buildCartPayload = () => {
+    if (!currentVariant) return null;
+    return {
       variantId: currentVariant.id,
       productId: product.id,
       productName: localized.name,
@@ -79,10 +82,25 @@ export default function ProductCard({ product }: { product: ProductType }) {
       imageUrl: product.imageUrl || '/images/default-dairy.jpg',
       inStock: true,
       categoryName: categoryLabel,
-    });
+    };
+  };
 
+  const handleAddToCart = () => {
+    if (isOutOfStock || isPriceOnRequest) return;
+    const item = buildCartPayload();
+    if (!item) return;
+    addItem(item);
     setAddedAnimation(true);
     setTimeout(() => setAddedAnimation(false), 1400);
+  };
+
+  const handleBuyNow = () => {
+    if (isOutOfStock || isPriceOnRequest) return;
+    const item = buildCartPayload();
+    if (!item) return;
+    addItem(item);
+    setIsDrawerOpen(false);
+    router.push('/cart');
   };
 
   const handleSelectVariant = (index: number) => {
@@ -96,7 +114,11 @@ export default function ProductCard({ product }: { product: ProductType }) {
   );
 
   return (
-    <article className="bg-white rounded-3xl border border-slate-200 shadow-sm hover:shadow-md transition-shadow flex flex-col overflow-hidden">
+    <motion.article
+      whileHover={shouldReduceMotion ? undefined : { y: -3 }}
+      transition={{ duration: 0.2 }}
+      className="bg-white rounded-3xl border border-slate-200 shadow-sm hover:shadow-md transition-shadow flex flex-col overflow-hidden"
+    >
       {/* Product Image */}
       <div className="relative h-52 sm:h-56 w-full bg-[#FFF8E7] overflow-hidden">
         <Image
@@ -184,7 +206,7 @@ export default function ProductCard({ product }: { product: ProductType }) {
           </div>
         </div>
 
-        {/* Live Selected Price + Add to Cart / Ask on WhatsApp */}
+        {/* Live Selected Price + Add to Cart / Buy Now / Ask on WhatsApp */}
         <div className="pt-4 border-t border-slate-100 space-y-3">
           <div className="flex items-baseline justify-between gap-2">
             {isPriceOnRequest ? (
@@ -214,63 +236,76 @@ export default function ProductCard({ product }: { product: ProductType }) {
               <span>{t('products.enquireWhatsapp')}</span>
             </a>
           ) : (
-            <div className="flex items-center gap-2.5">
-              {/* Quantity Stepper */}
-              <div className="flex items-center bg-slate-100 rounded-2xl p-1 border border-slate-200">
+            <div className="space-y-2.5">
+              <div className="flex items-center gap-2.5">
+                {/* Quantity Stepper */}
+                <div className="flex items-center bg-slate-100 rounded-2xl p-1 border border-slate-200">
+                  <button
+                    type="button"
+                    onClick={() => setQuantity((q) => Math.max(1, q - 1))}
+                    disabled={quantity <= 1 || isOutOfStock}
+                    aria-label="Decrease quantity"
+                    className="w-10 h-10 rounded-xl bg-white text-[#1F2933] font-bold flex items-center justify-center hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
+                  >
+                    <Minus className="w-4 h-4" />
+                  </button>
+                  <span className="w-8 text-center font-extrabold text-sm text-[#1F2933]">
+                    {quantity}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setQuantity((q) => Math.min(50, q + 1))}
+                    disabled={isOutOfStock}
+                    aria-label="Increase quantity"
+                    className="w-10 h-10 rounded-xl bg-white text-[#1F2933] font-bold flex items-center justify-center hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
+                  >
+                    <Plus className="w-4 h-4" />
+                  </button>
+                </div>
+
+                {/* Add to Cart Button */}
                 <button
                   type="button"
-                  onClick={() => setQuantity((q) => Math.max(1, q - 1))}
-                  disabled={quantity <= 1 || isOutOfStock}
-                  aria-label="Decrease quantity"
-                  className="w-10 h-10 rounded-xl bg-white text-[#1F2933] font-bold flex items-center justify-center hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
-                >
-                  <Minus className="w-4 h-4" />
-                </button>
-                <span className="w-8 text-center font-extrabold text-sm text-[#1F2933]">
-                  {quantity}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setQuantity((q) => Math.min(50, q + 1))}
+                  onClick={handleAddToCart}
                   disabled={isOutOfStock}
-                  aria-label="Increase quantity"
-                  className="w-10 h-10 rounded-xl bg-white text-[#1F2933] font-bold flex items-center justify-center hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
+                  className={`flex-1 min-h-[48px] flex items-center justify-center gap-2 py-3 px-4 rounded-2xl font-bold text-sm transition-colors cursor-pointer ${
+                    addedAnimation
+                      ? 'bg-[#218048] text-white'
+                      : isOutOfStock
+                      ? 'bg-slate-200 text-slate-500 cursor-not-allowed'
+                      : 'bg-[#218048] hover:bg-[#1B6A3B] text-white shadow-xs'
+                  }`}
                 >
-                  <Plus className="w-4 h-4" />
+                  {addedAnimation ? (
+                    <>
+                      <Check className="w-4 h-4" aria-hidden="true" />
+                      <span>{t('products.added')}</span>
+                    </>
+                  ) : isOutOfStock ? (
+                    <span>{t('products.soldOut')}</span>
+                  ) : (
+                    <>
+                      <ShoppingCart className="w-4 h-4" aria-hidden="true" />
+                      <span>{t('products.addToCart')}</span>
+                    </>
+                  )}
                 </button>
               </div>
 
-              {/* Add to Cart Button */}
-              <button
-                type="button"
-                onClick={handleAddToCart}
-                disabled={isOutOfStock}
-                className={`flex-1 min-h-[48px] flex items-center justify-center gap-2 py-3 px-4 rounded-2xl font-bold text-sm transition-colors cursor-pointer ${
-                  addedAnimation
-                    ? 'bg-[#218048] text-white'
-                    : isOutOfStock
-                    ? 'bg-slate-200 text-slate-500 cursor-not-allowed'
-                    : 'bg-[#218048] hover:bg-[#1B6A3B] text-white shadow-xs'
-                }`}
-              >
-                {addedAnimation ? (
-                  <>
-                    <Check className="w-4 h-4" aria-hidden="true" />
-                    <span>{t('products.added')}</span>
-                  </>
-                ) : isOutOfStock ? (
-                  <span>{t('products.soldOut')}</span>
-                ) : (
-                  <>
-                    <ShoppingCart className="w-4 h-4" aria-hidden="true" />
-                    <span>{t('products.addToCart')}</span>
-                  </>
-                )}
-              </button>
+              {!isOutOfStock && (
+                <button
+                  type="button"
+                  onClick={handleBuyNow}
+                  className="w-full min-h-[44px] flex items-center justify-center gap-1.5 py-2.5 px-4 rounded-2xl bg-[#EAF2FB] hover:bg-sky-100 text-[#1E5FA8] font-bold text-sm border border-sky-200 transition-colors cursor-pointer"
+                >
+                  <Zap className="w-4 h-4" aria-hidden="true" />
+                  <span>{t('products.buyNow')}</span>
+                </button>
+              )}
             </div>
           )}
         </div>
       </div>
-    </article>
+    </motion.article>
   );
 }

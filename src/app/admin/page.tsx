@@ -16,6 +16,8 @@ import {
   Settings,
   ExternalLink,
   Store,
+  Truck,
+  CalendarClock,
 } from 'lucide-react';
 import { formatINR, formatDate } from '@/lib/utils';
 import { generateWhatsAppLink } from '@/lib/whatsapp';
@@ -27,32 +29,55 @@ export default async function AdminDashboardPage() {
   let totalProducts = DEFAULT_PRODUCTS.length;
   let activeProducts = DEFAULT_PRODUCTS.filter((p) => p.isActive).length;
   let outOfStockCount = 0;
-  let totalOrders = 0;
+  let todayOrders = 0;
   let pendingOrders = 0;
+  let confirmedOrders = 0;
+  let outForDeliveryOrders = 0;
+  let completedOrders = 0;
+  let cancelledOrders = 0;
+  let todaySales = 0;
+  let monthlySales = 0;
+  let activeDeliveryBoys = 0;
+  let pendingSubscriptions = 0;
   let functionOrders = 0;
-  let totalRevenue = 0;
   let recentOrders: any[] = [];
   let isDbConnected = false;
 
-  // Resilient database fetch with comprehensive error handling
   if (isDatabaseConfigured()) {
     try {
+      const startOfDay = new Date();
+      startOfDay.setHours(0, 0, 0, 0);
+      const startOfMonth = new Date(startOfDay.getFullYear(), startOfDay.getMonth(), 1);
+
       const [
         dbTotalProducts,
         dbActiveProducts,
         dbVariants,
-        dbTotalOrders,
+        dbTodayOrders,
         dbPendingOrders,
+        dbConfirmedOrders,
+        dbOutOrders,
+        dbCompletedOrders,
+        dbCancelledOrders,
         dbFunctionOrders,
+        dbActiveBoys,
+        dbPendingSubs,
         dbRecentOrders,
-        revenueAggregate,
+        todayRevenueAgg,
+        monthRevenueAgg,
       ] = await Promise.all([
         prisma.product.count(),
         prisma.product.count({ where: { isActive: true } }),
         prisma.productVariant.findMany({ select: { stockQuantity: true, isAvailable: true } }),
-        prisma.order.count(),
+        prisma.order.count({ where: { createdAt: { gte: startOfDay } } }),
         prisma.order.count({ where: { status: 'Placed' } }),
+        prisma.order.count({ where: { status: { in: ['Confirmed', 'Packed'] } } }),
+        prisma.order.count({ where: { status: { in: ['Accepted', 'Picked up', 'Out for delivery'] } } }),
+        prisma.order.count({ where: { status: 'Delivered' } }),
+        prisma.order.count({ where: { status: { in: ['Cancelled', 'Rejected', 'Failed'] } } }),
         prisma.order.count({ where: { isFunctionOrder: true } }),
+        prisma.deliveryBoy.count({ where: { isActive: true } }),
+        prisma.milkSubscription.count({ where: { status: { in: ['PENDING', 'ACTIVE'] } } }),
         prisma.order.findMany({
           take: 8,
           orderBy: { createdAt: 'desc' },
@@ -60,18 +85,29 @@ export default async function AdminDashboardPage() {
         }),
         prisma.order.aggregate({
           _sum: { totalAmount: true },
-          where: { status: { not: 'Cancelled' } },
+          where: { createdAt: { gte: startOfDay }, status: { not: 'Cancelled' } },
+        }),
+        prisma.order.aggregate({
+          _sum: { totalAmount: true },
+          where: { createdAt: { gte: startOfMonth }, status: { not: 'Cancelled' } },
         }),
       ]);
 
       totalProducts = dbTotalProducts;
       activeProducts = dbActiveProducts;
-      outOfStockCount = dbVariants.filter((v) => !v.isAvailable || v.stockQuantity <= 0).length;
-      totalOrders = dbTotalOrders;
+      outOfStockCount = dbVariants.filter((v) => !v.isAvailable || v.stockQuantity <= 5).length;
+      todayOrders = dbTodayOrders;
       pendingOrders = dbPendingOrders;
+      confirmedOrders = dbConfirmedOrders;
+      outForDeliveryOrders = dbOutOrders;
+      completedOrders = dbCompletedOrders;
+      cancelledOrders = dbCancelledOrders;
       functionOrders = dbFunctionOrders;
+      activeDeliveryBoys = dbActiveBoys;
+      pendingSubscriptions = dbPendingSubs;
       recentOrders = dbRecentOrders || [];
-      totalRevenue = revenueAggregate._sum.totalAmount || 0;
+      todaySales = todayRevenueAgg._sum.totalAmount || 0;
+      monthlySales = monthRevenueAgg._sum.totalAmount || 0;
       isDbConnected = true;
     } catch (error) {
       if (process.env.NODE_ENV !== 'production') {
@@ -81,66 +117,65 @@ export default async function AdminDashboardPage() {
   }
 
   if (!isDbConnected) {
-    // Baseline fallback from DEFAULT_PRODUCTS
     const allFallbackVariants = DEFAULT_PRODUCTS.flatMap((p) => p.variants);
-    outOfStockCount = allFallbackVariants.filter((v) => !v.isAvailable || v.stockQuantity <= 0).length;
+    outOfStockCount = allFallbackVariants.filter((v) => !v.isAvailable || v.stockQuantity <= 5).length;
   }
 
   const settings = await getShopSettings();
 
   const kpiCards = [
     {
-      title: 'Total Products',
-      value: totalProducts,
-      desc: 'Catalogue items in system',
-      icon: Package,
-      color: 'bg-sky-50 text-sky-700 border-sky-200',
-      badge: `${activeProducts} Active`,
-      badgeColor: 'bg-sky-100 text-sky-800',
-    },
-    {
-      title: 'Active In Store',
-      value: activeProducts,
-      desc: 'Live and orderable online',
-      icon: CheckCircle,
-      color: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-      badge: 'Live',
-      badgeColor: 'bg-emerald-100 text-emerald-800',
-    },
-    {
-      title: 'Stock Attention',
-      value: outOfStockCount,
-      desc: outOfStockCount === 0 ? 'All variants in stock' : 'Variants need replenishment',
-      icon: AlertTriangle,
-      color: outOfStockCount > 0 ? 'bg-amber-50 text-amber-700 border-amber-200' : 'bg-slate-50 text-slate-600 border-slate-200',
-      badge: outOfStockCount > 0 ? 'Needs Attention' : 'Healthy',
-      badgeColor: outOfStockCount > 0 ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800',
-    },
-    {
-      title: 'Total Volume',
-      value: formatINR(totalRevenue),
-      desc: `${totalOrders} orders processed`,
+      title: "Today's Orders & Sales",
+      value: `${todayOrders} · ${formatINR(todaySales)}`,
+      desc: `Monthly sales: ${formatINR(monthlySales)}`,
       icon: TrendingUp,
       color: 'bg-indigo-50 text-indigo-700 border-indigo-200',
-      badge: 'Revenue',
+      badge: 'Today',
       badgeColor: 'bg-indigo-100 text-indigo-800',
     },
     {
-      title: 'Pending Orders',
-      value: pendingOrders,
-      desc: 'Awaiting confirmation & dispatch',
+      title: 'Pending & Confirmed',
+      value: `${pendingOrders} / ${confirmedOrders}`,
+      desc: `${outForDeliveryOrders} currently out for delivery`,
       icon: Clock,
       color: pendingOrders > 0 ? 'bg-rose-50 text-rose-700 border-rose-200' : 'bg-slate-50 text-slate-600 border-slate-200',
       badge: pendingOrders > 0 ? 'Action Needed' : 'Up to Date',
       badgeColor: pendingOrders > 0 ? 'bg-rose-100 text-rose-800 animate-pulse' : 'bg-slate-100 text-slate-700',
     },
     {
-      title: 'Function / Bulk Orders',
-      value: functionOrders,
-      desc: 'Marriages, poojas & catering',
-      icon: Sparkles,
+      title: 'Completed vs Cancelled',
+      value: `${completedOrders} / ${cancelledOrders}`,
+      desc: `${functionOrders} function & bulk orders`,
+      icon: CheckCircle,
+      color: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+      badge: 'Fulfillment',
+      badgeColor: 'bg-emerald-100 text-emerald-800',
+    },
+    {
+      title: 'Active Delivery Team',
+      value: activeDeliveryBoys,
+      desc: `${outForDeliveryOrders} active deliveries right now`,
+      icon: Truck,
+      color: 'bg-sky-50 text-sky-700 border-sky-200',
+      badge: 'Fleet',
+      badgeColor: 'bg-sky-100 text-sky-800',
+    },
+    {
+      title: 'Low Stock Variants',
+      value: outOfStockCount,
+      desc: `${activeProducts}/${totalProducts} products active in store`,
+      icon: AlertTriangle,
+      color: outOfStockCount > 0 ? 'bg-amber-50 text-amber-700 border-amber-200' : 'bg-slate-50 text-slate-600 border-slate-200',
+      badge: outOfStockCount > 0 ? 'Restock Soon' : 'Healthy',
+      badgeColor: outOfStockCount > 0 ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800',
+    },
+    {
+      title: 'Milk Subscriptions',
+      value: pendingSubscriptions,
+      desc: 'Active & pending daily milk plans',
+      icon: CalendarClock,
       color: 'bg-purple-50 text-purple-700 border-purple-200',
-      badge: 'Bulk Curd / Milk',
+      badge: 'Daily Plans',
       badgeColor: 'bg-purple-100 text-purple-800',
     },
   ];
@@ -305,7 +340,7 @@ export default async function AdminDashboardPage() {
             href="/admin/orders"
             className="inline-flex items-center gap-1.5 text-xs font-extrabold text-sky-600 hover:text-sky-800 transition-colors"
           >
-            <span>View All Orders ({totalOrders})</span>
+            <span>View All Orders ({todayOrders} today)</span>
             <ArrowRight className="w-3.5 h-3.5" />
           </Link>
         </div>
