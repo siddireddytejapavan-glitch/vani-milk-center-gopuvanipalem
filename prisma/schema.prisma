@@ -102,6 +102,7 @@ model Product {
 
   @@index([categoryId])
   @@index([isActive])
+  @@index([isActive, isFeatured, createdAt])
   @@map("products")
 }
 
@@ -121,6 +122,7 @@ model ProductVariant {
   updatedAt     DateTime    @updatedAt @map("updated_at")
 
   @@index([productId])
+  @@index([productId, price])
   @@map("product_variants")
 }
 
@@ -232,6 +234,7 @@ model Order {
   @@index([orderCode])
   @@index([customerId])
   @@index([customerPhone])
+  @@index([customerPhone, createdAt])
   @@index([deliveryBoyId])
   @@index([status])
   @@index([createdAt])

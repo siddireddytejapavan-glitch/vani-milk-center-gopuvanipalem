@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { revalidatePath, revalidateTag } from 'next/cache';
 import { prisma, isDatabaseConfigured } from '@/lib/db';
 import { getCurrentAdmin } from '@/lib/auth';
 import { alertCategoryUpdated } from '@/lib/email';
@@ -43,6 +44,10 @@ export async function PUT(
       adminName: admin.name,
       adminEmail: admin.email,
     }).catch((e) => console.warn('Category update alert error:', e));
+
+    revalidateTag('catalog');
+    revalidatePath('/', 'layout');
+    revalidatePath('/products');
 
     return NextResponse.json({ success: true, category });
   } catch (error: any) {
@@ -96,6 +101,10 @@ export async function DELETE(
         adminEmail: admin.email,
       }).catch((e) => console.warn('Category delete alert error:', e));
     }
+
+    revalidateTag('catalog');
+    revalidatePath('/', 'layout');
+    revalidatePath('/products');
 
     return NextResponse.json({ success: true, message: 'Category deleted successfully' });
   } catch (error: any) {

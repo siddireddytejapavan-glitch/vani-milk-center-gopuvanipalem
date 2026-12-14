@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { revalidatePath, revalidateTag } from 'next/cache';
 import { prisma, isDatabaseConfigured } from '@/lib/db';
 import { getCurrentAdmin } from '@/lib/auth';
 import { recordAuditLog } from '@/lib/audit';
@@ -84,7 +85,12 @@ export async function PATCH(request: Request) {
       details: `${updated.product.name} (${updated.packSize}) -> ${stockQuantity}`,
     });
 
-    return NextResponse.json({ item: updated });
+    revalidateTag('catalog');
+    revalidatePath('/', 'layout');
+    revalidatePath('/');
+    revalidatePath('/products');
+
+    return NextResponse.json({ item: updated, variant: updated });
   } catch {
     return NextResponse.json({ error: 'Failed to update stock' }, { status: 500 });
   }

@@ -117,7 +117,11 @@ export default function CustomerOrderTrackingPage() {
 
   useEffect(() => {
     fetchOrder();
-    const timer = setInterval(() => fetchOrder(), 15000);
+    const timer = setInterval(() => {
+      if (typeof document === 'undefined' || !document.hidden) {
+        fetchOrder();
+      }
+    }, 15000);
     return () => clearInterval(timer);
   }, [fetchOrder]);
 

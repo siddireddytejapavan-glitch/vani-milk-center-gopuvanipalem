@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { revalidatePath } from 'next/cache';
+import { revalidatePath, revalidateTag } from 'next/cache';
 import { prisma, isDatabaseConfigured } from '@/lib/db';
 import { getCurrentAdmin } from '@/lib/auth';
 import {
@@ -198,6 +198,7 @@ export async function PUT(
       include: { category: true, variants: true },
     });
 
+    revalidateTag('catalog');
     revalidatePath('/', 'layout');
     revalidatePath('/');
     revalidatePath('/products');
@@ -291,6 +292,7 @@ export async function DELETE(
       });
     });
 
+    revalidateTag('catalog');
     revalidatePath('/', 'layout');
     revalidatePath('/');
     revalidatePath('/products');

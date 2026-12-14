@@ -1,4 +1,4 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import { Poppins, Noto_Sans_Telugu } from 'next/font/google';
 import './globals.css';
 import { CartProvider } from '@/context/CartContext';
@@ -8,17 +8,23 @@ import { getAllProductsAndCategories, getShopSettings } from '@/lib/catalog';
 
 const poppins = Poppins({
   subsets: ['latin'],
-  weight: ['400', '500', '600', '700', '800'],
+  weight: ['400', '600', '700', '800'],
   variable: '--font-poppins',
   display: 'swap',
 });
 
 const notoTelugu = Noto_Sans_Telugu({
   subsets: ['telugu'],
-  weight: ['400', '500', '600', '700', '800'],
+  weight: ['400', '600', '700', '800'],
   variable: '--font-noto-telugu',
   display: 'swap',
 });
+
+export const viewport: Viewport = {
+  width: 'device-width',
+  initialScale: 1,
+  themeColor: '#1E5FA8',
+};
 
 const siteUrl = process.env.NEXT_PUBLIC_SITE_URL
   ? process.env.NEXT_PUBLIC_SITE_URL.startsWith('http')
@@ -93,6 +99,11 @@ export default async function RootLayout({
 
   return (
     <html lang="te" className={`${poppins.variable} ${notoTelugu.variable}`}>
+      <head>
+        {process.env.NEXT_PUBLIC_SUPABASE_URL && (
+          <link rel="dns-prefetch" href={process.env.NEXT_PUBLIC_SUPABASE_URL} />
+        )}
+      </head>
       <body className="min-h-screen bg-white text-[#1F2933] antialiased selection:bg-[#EAF2FB] selection:text-[#1E5FA8]">
         <ShopSettingsProvider initialSettings={settings} initialMenuProducts={menuProducts}>
           <LanguageProvider>

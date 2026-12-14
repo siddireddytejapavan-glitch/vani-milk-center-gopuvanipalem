@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Phone, MessageCircle, MapPin, Clock, Navigation } from 'lucide-react';
 import { useShopSettings } from '@/context/ShopSettingsContext';
 import { useLanguage } from '@/context/LanguageContext';
@@ -9,6 +9,27 @@ import { generateEnquiryWhatsAppLink } from '@/lib/whatsapp';
 export default function ContactSection() {
   const { settings } = useShopSettings();
   const { t } = useLanguage();
+  const mapContainerRef = useRef<HTMLDivElement | null>(null);
+  const [shouldLoadMap, setShouldLoadMap] = useState(false);
+
+  useEffect(() => {
+    const el = mapContainerRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') {
+      setShouldLoadMap(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setShouldLoadMap(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: '250px' }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
 
   const whatsAppLink = generateEnquiryWhatsAppLink(settings.whatsappNumber);
   const cleanPhone = settings.phone.replace(/\s+/g, '');
@@ -106,19 +127,32 @@ export default function ContactSection() {
             </div>
           </div>
 
-          {/* Embedded Google Map */}
-          <div className="lg:col-span-7 bg-white rounded-3xl border border-amber-200/80 p-3 sm:p-4 shadow-xs">
-            <div className="w-full h-[300px] sm:h-full min-h-[320px] rounded-2xl overflow-hidden bg-slate-100">
-              <iframe
-                title={t('map.title')}
-                src={mapEmbedUrl}
-                width="100%"
-                height="100%"
-                className="w-full h-full border-0"
-                allowFullScreen
-                loading="lazy"
-                referrerPolicy="no-referrer-when-downgrade"
-              />
+          {/* Embedded Google Map (IntersectionObserver lazy-mounted) */}
+          <div
+            ref={mapContainerRef}
+            className="lg:col-span-7 bg-white rounded-3xl border border-amber-200/80 p-3 sm:p-4 shadow-xs"
+          >
+            <div className="w-full h-[300px] sm:h-full min-h-[320px] rounded-2xl overflow-hidden bg-[#FFF8E7] flex items-center justify-center">
+              {shouldLoadMap ? (
+                <iframe
+                  title={t('map.title')}
+                  src={mapEmbedUrl}
+                  width="100%"
+                  height="100%"
+                  className="w-full h-full border-0"
+                  allowFullScreen
+                  loading="lazy"
+                  referrerPolicy="no-referrer-when-downgrade"
+                />
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setShouldLoadMap(true)}
+                  className="px-5 py-3 rounded-2xl bg-white border border-amber-200 text-sm font-bold text-[#1E5FA8] shadow-xs cursor-pointer"
+                >
+                  {t('map.title')}
+                </button>
+              )}
             </div>
           </div>
         </div>

@@ -2,10 +2,10 @@ import type { Metadata } from 'next';
 import React from 'react';
 
 export const metadata: Metadata = {
-  title: 'Order Cart',
+  title: 'Cart & Checkout | ఆర్డర్ బుట్ట',
   robots: {
     index: false,
-    follow: false,
+    follow: true,
   },
 };
 

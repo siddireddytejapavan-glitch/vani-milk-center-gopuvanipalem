@@ -1,15 +1,12 @@
 import { NextResponse } from 'next/server';
-import { revalidatePath } from 'next/cache';
+import { revalidatePath, revalidateTag } from 'next/cache';
 import { prisma, isDatabaseConfigured } from '@/lib/db';
 import { getCurrentAdmin } from '@/lib/auth';
 import {
   getAllProductsAndCategories,
-  sanitizeProductForPublic,
-  type ProductData,
+  getAllProductsAndCategoriesForAdmin,
 } from '@/lib/catalog';
 import { alertProductUpdated } from '@/lib/email';
-
-export const dynamic = 'force-dynamic';
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
@@ -22,77 +19,16 @@ export async function GET(request: Request) {
     if (!admin) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
-  }
-
-  const cacheHeader = isAdmin
-    ? 'no-store, no-cache, must-revalidate'
-    : 'public, s-maxage=60, stale-while-revalidate=300';
-
-  if (!isDatabaseConfigured()) {
-    const fallback = await getAllProductsAndCategories(categorySlug, search);
-    const res = NextResponse.json({
-      products: fallback.products,
-      categories: fallback.categories,
-    });
-    res.headers.set('Cache-Control', cacheHeader);
+    const data = await getAllProductsAndCategoriesForAdmin();
+    const res = NextResponse.json(data);
+    res.headers.set('Cache-Control', 'no-store, no-cache, must-revalidate');
     return res;
   }
 
-  try {
-    const whereClause: Record<string, unknown> = {};
-    if (!isAdmin) {
-      whereClause.isActive = true;
-    }
-
-    if (categorySlug && categorySlug !== 'all') {
-      whereClause.category = { slug: categorySlug };
-    }
-
-    if (search && search.trim()) {
-      const query = search.trim();
-      whereClause.OR = [
-        { name: { contains: query, mode: 'insensitive' } },
-        { description: { contains: query, mode: 'insensitive' } },
-        { quality: { contains: query, mode: 'insensitive' } },
-        { variants: { some: { packSize: { contains: query, mode: 'insensitive' } } } },
-      ];
-    }
-
-    const [products, categories] = await Promise.all([
-      prisma.product.findMany({
-        where: whereClause,
-        include: {
-          category: true,
-          variants: {
-            orderBy: { price: 'asc' },
-          },
-        },
-        orderBy: [{ isFeatured: 'desc' }, { createdAt: 'desc' }],
-      }),
-      prisma.category.findMany({
-        orderBy: { displayOrder: 'asc' },
-      }),
-    ]);
-
-    const payloadProducts = isAdmin
-      ? products
-      : (products as unknown as ProductData[]).map(sanitizeProductForPublic);
-
-    const res = NextResponse.json({ products: payloadProducts, categories });
-    res.headers.set('Cache-Control', cacheHeader);
-    return res;
-  } catch (error) {
-    if (process.env.NODE_ENV !== 'production') {
-      console.warn('Failed to fetch products from DB, returning defaults:', (error as Error)?.message || error);
-    }
-    const fallback = await getAllProductsAndCategories(categorySlug, search);
-    const res = NextResponse.json({
-      products: fallback.products,
-      categories: fallback.categories,
-    });
-    res.headers.set('Cache-Control', cacheHeader);
-    return res;
-  }
+  const data = await getAllProductsAndCategories(categorySlug, search);
+  const res = NextResponse.json(data);
+  res.headers.set('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=300');
+  return res;
 }
 
 export async function POST(request: Request) {
@@ -188,6 +124,7 @@ export async function POST(request: Request) {
     });
 
     // Invalidate customer storefront and admin products page caches
+    revalidateTag('catalog');
     revalidatePath('/', 'layout');
     revalidatePath('/');
     revalidatePath('/products');

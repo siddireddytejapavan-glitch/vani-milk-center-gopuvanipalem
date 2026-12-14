@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useDeferredValue } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { Search, X, SlidersHorizontal, PackageSearch } from 'lucide-react';
 import ProductCard, { type ProductType } from '@/components/customer/ProductCard';
@@ -26,6 +26,7 @@ export default function ProductsClientView({
   const { language, t } = useLanguage();
   const [products, setProducts] = useState<ProductType[]>(initialProducts);
   const [searchQuery, setSearchQuery] = useState('');
+  const deferredSearch = useDeferredValue(searchQuery);
   const [selectedCategory, setSelectedCategory] = useState(initialCategory);
   const [sortBy, setSortBy] = useState<'popular' | 'price-asc' | 'price-desc'>('popular');
   const [inStockOnly, setInStockOnly] = useState(false);
@@ -47,8 +48,8 @@ export default function ProductsClientView({
       );
     }
 
-    if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase().trim();
+    if (deferredSearch.trim()) {
+      const q = deferredSearch.toLowerCase().trim();
       list = list.filter((p) => {
         const loc = getLocalizedProductCopy(p, language);
         return (
@@ -72,7 +73,7 @@ export default function ProductsClientView({
     });
 
     return list;
-  }, [products, selectedCategory, searchQuery, sortBy, inStockOnly, language]);
+  }, [products, selectedCategory, deferredSearch, sortBy, inStockOnly, language]);
 
   return (
     <div className="space-y-6">

@@ -4,7 +4,6 @@ import React, { useState } from 'react';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { Plus, Minus, ShoppingCart, Check, MessageCircle, Zap } from 'lucide-react';
-import { motion, useReducedMotion } from 'framer-motion';
 import { useCart } from '@/context/CartContext';
 import { useLanguage } from '@/context/LanguageContext';
 import { useShopSettings } from '@/context/ShopSettingsContext';
@@ -40,9 +39,8 @@ export interface ProductType {
   variants: VariantType[];
 }
 
-export default function ProductCard({ product }: { product: ProductType }) {
+function ProductCard({ product }: { product: ProductType }) {
   const router = useRouter();
-  const shouldReduceMotion = useReducedMotion();
   const { addItem, setIsDrawerOpen } = useCart();
   const { language, t } = useLanguage();
   const { settings } = useShopSettings();
@@ -114,10 +112,8 @@ export default function ProductCard({ product }: { product: ProductType }) {
   );
 
   return (
-    <motion.article
-      whileHover={shouldReduceMotion ? undefined : { y: -3 }}
-      transition={{ duration: 0.2 }}
-      className="bg-white rounded-3xl border border-slate-200 shadow-sm hover:shadow-md transition-shadow flex flex-col overflow-hidden"
+    <article
+      className="bg-white rounded-3xl border border-slate-200 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all duration-200 flex flex-col overflow-hidden"
     >
       {/* Product Image */}
       <div className="relative h-52 sm:h-56 w-full bg-[#FFF8E7] overflow-hidden">
@@ -306,6 +302,8 @@ export default function ProductCard({ product }: { product: ProductType }) {
           )}
         </div>
       </div>
-    </motion.article>
+    </article>
   );
 }
+
+export default React.memo(ProductCard);

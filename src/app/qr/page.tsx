@@ -1,6 +1,14 @@
+import type { Metadata } from 'next';
 import React from 'react';
 import QRCode from 'qrcode';
 import QrPoster from '@/components/customer/QrPoster';
+
+export const metadata: Metadata = {
+  title: 'Shop Counter QR Code Poster | Vani Milk Center',
+  description:
+    'Scan to check today’s fresh milk & curd prices and order via WhatsApp from Vani Milk Center, Gopuvanipalem.',
+  alternates: { canonical: '/qr' },
+};
 
 export const dynamic = 'force-dynamic';
 

@@ -5,6 +5,7 @@ export const metadata: Metadata = {
   title: 'About Our Dairy | మా గురించి',
   description:
     'Family-run dairy shop in Gopuvanipalem providing fresh cow and buffalo milk, thick set curd, and function curd buckets daily.',
+  alternates: { canonical: '/about' },
 };
 import Navbar from '@/components/customer/Navbar';
 import Footer from '@/components/customer/Footer';
@@ -13,7 +14,7 @@ import MobileBottomBar from '@/components/customer/MobileBottomBar';
 import CartDrawer from '@/components/customer/CartDrawer';
 import AboutContent from './AboutContent';
 
-export const dynamic = 'force-dynamic';
+export const revalidate = 300;
 
 export default function AboutPage() {
   return (

@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { revalidatePath, revalidateTag } from 'next/cache';
 import { prisma, isDatabaseConfigured } from '@/lib/db';
 import { getCurrentAdmin } from '@/lib/auth';
 import { DEFAULT_CATEGORIES } from '@/lib/catalog';
@@ -85,6 +86,10 @@ export async function POST(request: Request) {
       adminName: admin.name,
       adminEmail: admin.email,
     }).catch((e) => console.warn('Owner alert category error:', e));
+
+    revalidateTag('catalog');
+    revalidatePath('/', 'layout');
+    revalidatePath('/products');
 
     return NextResponse.json({ success: true, category }, { status: 201 });
   } catch (error: any) {

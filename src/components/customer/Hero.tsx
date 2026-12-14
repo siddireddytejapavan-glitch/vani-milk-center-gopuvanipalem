@@ -4,7 +4,6 @@ import React from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { Phone, MessageCircle, ArrowRight } from 'lucide-react';
-import { motion, useReducedMotion } from 'framer-motion';
 import { useShopSettings } from '@/context/ShopSettingsContext';
 import { useLanguage } from '@/context/LanguageContext';
 import { generateEnquiryWhatsAppLink } from '@/lib/whatsapp';
@@ -13,7 +12,6 @@ import HeroSplash3D from '@/components/customer/HeroSplash3D';
 export default function Hero() {
   const { settings } = useShopSettings();
   const { t } = useLanguage();
-  const shouldReduceMotion = useReducedMotion();
   const whatsAppLink = generateEnquiryWhatsAppLink(settings.whatsappNumber);
   const cleanPhone = settings.phone.replace(/\s+/g, '');
 
@@ -24,12 +22,7 @@ export default function Hero() {
       <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
           {/* Text & Two Primary CTAs */}
-          <motion.div
-            initial={shouldReduceMotion ? false : { opacity: 0, y: 14 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.45 }}
-            className="lg:col-span-6 space-y-5 text-center lg:text-left"
-          >
+          <div className="lg:col-span-6 space-y-5 text-center lg:text-left">
             <h1 className="text-3xl sm:text-4xl lg:text-5xl font-extrabold text-[#1E5FA8] tracking-tight leading-tight">
               {t('hero.title')}
             </h1>
@@ -69,16 +62,10 @@ export default function Hero() {
                 <ArrowRight className="w-4 h-4" aria-hidden="true" />
               </Link>
             </div>
-          </motion.div>
+          </div>
 
-          {/* Real Shop Photo with subtle 3D card depth */}
-          <motion.div
-            initial={shouldReduceMotion ? false : { opacity: 0, scale: 0.96 }}
-            animate={{ opacity: 1, scale: 1 }}
-            transition={{ duration: 0.5, delay: 0.08 }}
-            whileHover={shouldReduceMotion ? undefined : { y: -4 }}
-            className="lg:col-span-6"
-          >
+          {/* Real Shop Photo with subtle GPU lift on hover */}
+          <div className="lg:col-span-6 transition-transform duration-300 hover:-translate-y-1">
             <div className="relative rounded-3xl overflow-hidden shadow-xl border-2 border-[#FFF8E7] aspect-[4/3] max-w-xl mx-auto bg-[#FFF8E7]">
               <Image
                 src="/images/vani-storefront.jpg"
@@ -87,9 +74,10 @@ export default function Hero() {
                 sizes="(max-width: 1024px) 100vw, 50vw"
                 className="object-cover"
                 priority
+                fetchPriority="high"
               />
             </div>
-          </motion.div>
+          </div>
         </div>
       </div>
     </section>

@@ -1,13 +1,10 @@
+import type { Metadata } from 'next';
 import React from 'react';
+import dynamicImport from 'next/dynamic';
 import Navbar from '@/components/customer/Navbar';
 import Hero from '@/components/customer/Hero';
 import TodayPriceStrip from '@/components/customer/TodayPriceStrip';
 import HomeProductsSection from '@/components/customer/HomeProductsSection';
-import FunctionOrderForm from '@/components/customer/FunctionOrderForm';
-import SubscriptionSection from '@/components/customer/SubscriptionSection';
-import WhyChooseUs from '@/components/customer/WhyChooseUs';
-import ReviewsSection from '@/components/customer/ReviewsSection';
-import ContactSection from '@/components/customer/ContactSection';
 import Footer from '@/components/customer/Footer';
 import CartDrawer from '@/components/customer/CartDrawer';
 import FloatingWhatsApp from '@/components/customer/FloatingWhatsApp';
@@ -15,7 +12,29 @@ import MobileBottomBar from '@/components/customer/MobileBottomBar';
 import { getAllProductsAndCategories, getShopSettings } from '@/lib/catalog';
 import type { ProductType } from '@/components/customer/ProductCard';
 
-export const dynamic = 'force-dynamic';
+const FunctionOrderForm = dynamicImport(
+  () => import('@/components/customer/FunctionOrderForm')
+);
+const SubscriptionSection = dynamicImport(
+  () => import('@/components/customer/SubscriptionSection')
+);
+const WhyChooseUs = dynamicImport(
+  () => import('@/components/customer/WhyChooseUs')
+);
+const ReviewsSection = dynamicImport(
+  () => import('@/components/customer/ReviewsSection')
+);
+const ContactSection = dynamicImport(
+  () => import('@/components/customer/ContactSection')
+);
+
+export const revalidate = 60;
+
+export const metadata: Metadata = {
+  alternates: {
+    canonical: '/',
+  },
+};
 
 export default async function HomePage() {
   const [{ products, categories }, settings] = await Promise.all([
@@ -37,6 +56,12 @@ export default async function HomePage() {
       postalCode: '521002',
       addressCountry: 'IN',
     },
+    geo: {
+      '@type': 'GeoCoordinates',
+      latitude: settings.shopLat ?? 16.4307,
+      longitude: settings.shopLng ?? 81.1167,
+    },
+    areaServed: 'Gopuvanipalem, Andhra Pradesh',
     openingHoursSpecification: [
       {
         '@type': 'OpeningHoursSpecification',
@@ -49,8 +74,8 @@ export default async function HomePage() {
           'Saturday',
           'Sunday',
         ],
-        opens: '05:00',
-        closes: '22:00',
+        opens: `${String(settings.openHour ?? 5).padStart(2, '0')}:00`,
+        closes: `${String(settings.closeHour ?? 22).padStart(2, '0')}:00`,
       },
     ],
     hasMap: settings.googleMapsUrl,
@@ -75,11 +100,21 @@ export default async function HomePage() {
           products={products as unknown as ProductType[]}
           categories={categories}
         />
-        <FunctionOrderForm />
-        <SubscriptionSection />
-        <WhyChooseUs />
-        <ReviewsSection />
-        <ContactSection />
+        <div className="cv-section">
+          <FunctionOrderForm />
+        </div>
+        <div className="cv-section">
+          <SubscriptionSection />
+        </div>
+        <div className="cv-section">
+          <WhyChooseUs />
+        </div>
+        <div className="cv-section">
+          <ReviewsSection />
+        </div>
+        <div className="cv-section">
+          <ContactSection />
+        </div>
       </main>
 
       <Footer />

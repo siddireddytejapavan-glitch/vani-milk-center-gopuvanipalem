@@ -54,8 +54,19 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
   useEffect(() => {
     if (pathname === '/admin/login') return;
     loadNotifications();
-    const timer = setInterval(loadNotifications, 30000);
-    return () => clearInterval(timer);
+    const timer = setInterval(() => {
+      if (typeof document === 'undefined' || !document.hidden) {
+        loadNotifications();
+      }
+    }, 30000);
+    const onVis = () => {
+      if (!document.hidden) loadNotifications();
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVis);
+    };
   }, [pathname, loadNotifications]);
 
   if (pathname === '/admin/login') {

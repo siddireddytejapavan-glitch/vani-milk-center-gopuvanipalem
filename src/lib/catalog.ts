@@ -1,3 +1,4 @@
+import { unstable_cache } from 'next/cache';
 import { prisma, isDatabaseConfigured } from './db';
 
 export interface CategoryData {
@@ -284,20 +285,54 @@ export function sanitizeProductForPublic(product: ProductData): PublicProductDat
   };
 }
 
+const fetchShopSettingsCached = unstable_cache(
+  async (): Promise<ShopSettingsData> => {
+    const settings = await prisma.shopSettings.findUnique({
+      where: { id: 'default-settings' },
+      select: {
+        id: true,
+        shopName: true,
+        phone: true,
+        whatsappNumber: true,
+        address: true,
+        landmark: true,
+        openingHours: true,
+        openHour: true,
+        closeHour: true,
+        googleMapsUrl: true,
+        googleReviewUrl: true,
+        logoUrl: true,
+        aboutDescription: true,
+        bannerText: true,
+        todayMilkPrice: true,
+        todayCurdPrice: true,
+        shopLat: true,
+        shopLng: true,
+        freeDeliveryKm: true,
+        perKmRate: true,
+        minDeliveryCharge: true,
+        maxDeliveryKm: true,
+        repeatFreeZoneCharge: true,
+      },
+    });
+    if (!settings) {
+      return DEFAULT_SHOP_SETTINGS;
+    }
+    return {
+      ...DEFAULT_SHOP_SETTINGS,
+      ...(settings as Partial<ShopSettingsData>),
+    };
+  },
+  ['shop-settings-v1'],
+  { revalidate: 60, tags: ['settings'] }
+);
+
 export async function getShopSettings(): Promise<ShopSettingsData> {
   if (!isDatabaseConfigured()) {
     return DEFAULT_SHOP_SETTINGS;
   }
   try {
-    const settings = await prisma.shopSettings.findUnique({
-      where: { id: 'default-settings' },
-    });
-    if (settings) {
-      return {
-        ...DEFAULT_SHOP_SETTINGS,
-        ...(settings as Partial<ShopSettingsData>),
-      };
-    }
+    return await fetchShopSettingsCached();
   } catch (error) {
     if (process.env.NODE_ENV !== 'production') {
       console.warn('Database query for shop settings failed, using defaults:', (error as Error)?.message || error);
@@ -305,6 +340,66 @@ export async function getShopSettings(): Promise<ShopSettingsData> {
   }
   return DEFAULT_SHOP_SETTINGS;
 }
+
+const PRODUCT_PUBLIC_SELECT = {
+  id: true,
+  name: true,
+  categoryId: true,
+  description: true,
+  quality: true,
+  imageUrl: true,
+  isActive: true,
+  isFeatured: true,
+  category: {
+    select: {
+      id: true,
+      name: true,
+      slug: true,
+      displayOrder: true,
+    },
+  },
+  variants: {
+    select: {
+      id: true,
+      productId: true,
+      packSize: true,
+      unit: true,
+      price: true,
+      stockQuantity: true,
+      isAvailable: true,
+    },
+    orderBy: { price: 'asc' as const },
+  },
+};
+
+const fetchFullCatalogCached = unstable_cache(
+  async (): Promise<{
+    products: PublicProductData[];
+    categories: CategoryData[];
+  }> => {
+    const [dbProducts, dbCategories] = await Promise.all([
+      prisma.product.findMany({
+        where: { isActive: true },
+        select: PRODUCT_PUBLIC_SELECT,
+        orderBy: [{ isFeatured: 'desc' }, { createdAt: 'desc' }],
+      }),
+      prisma.category.findMany({
+        select: { id: true, name: true, slug: true, displayOrder: true },
+        orderBy: { displayOrder: 'asc' },
+      }),
+    ]);
+
+    return {
+      products: (dbProducts as unknown as ProductData[]).map(sanitizeProductForPublic),
+      categories:
+        dbCategories && dbCategories.length > 0
+          ? (dbCategories as CategoryData[])
+          : DEFAULT_CATEGORIES,
+    };
+  },
+  ['public-catalog-v1'],
+  { revalidate: 60, tags: ['catalog'] }
+);
 
 export async function getFeaturedProductsAndCategories(): Promise<{
   products: PublicProductData[];
@@ -320,27 +415,12 @@ export async function getFeaturedProductsAndCategories(): Promise<{
   }
 
   try {
-    const [dbProducts, dbCategories] = await Promise.all([
-      prisma.product.findMany({
-        where: { isActive: true },
-        include: {
-          category: true,
-          variants: {
-            orderBy: { price: 'asc' },
-          },
-        },
-        orderBy: [{ isFeatured: 'desc' }, { createdAt: 'desc' }],
-      }),
-      prisma.category.findMany({
-        orderBy: { displayOrder: 'asc' },
-      }),
-    ]);
-
-    const activeCategoryIds = new Set(dbProducts.map((p) => p.categoryId));
-    const filteredCategories = (dbCategories as CategoryData[]).filter((c) => activeCategoryIds.has(c.id));
+    const { products, categories } = await fetchFullCatalogCached();
+    const activeCategoryIds = new Set(products.map((p) => p.categoryId));
+    const filteredCategories = categories.filter((c) => activeCategoryIds.has(c.id));
 
     return {
-      products: (dbProducts as unknown as ProductData[]).map(sanitizeProductForPublic),
+      products,
       categories: filteredCategories.length > 0 ? filteredCategories : DEFAULT_CATEGORIES,
     };
   } catch (error) {
@@ -393,41 +473,27 @@ export async function getAllProductsAndCategories(
   }
 
   try {
-    const whereClause: Record<string, unknown> = { isActive: true };
+    const full = await fetchFullCatalogCached();
+    let products = full.products;
 
     if (categorySlug && categorySlug !== 'all') {
-      whereClause.category = { slug: categorySlug };
+      products = products.filter((p) => p.category?.slug === categorySlug);
     }
 
     if (search && search.trim()) {
-      const query = search.trim();
-      whereClause.OR = [
-        { name: { contains: query, mode: 'insensitive' } },
-        { description: { contains: query, mode: 'insensitive' } },
-        { quality: { contains: query, mode: 'insensitive' } },
-        { variants: { some: { packSize: { contains: query, mode: 'insensitive' } } } },
-      ];
+      const q = search.trim().toLowerCase();
+      products = products.filter(
+        (p) =>
+          p.name.toLowerCase().includes(q) ||
+          p.description.toLowerCase().includes(q) ||
+          p.quality.toLowerCase().includes(q) ||
+          p.variants.some((v) => v.packSize.toLowerCase().includes(q))
+      );
     }
 
-    const [dbProducts, dbCategories] = await Promise.all([
-      prisma.product.findMany({
-        where: whereClause,
-        include: {
-          category: true,
-          variants: {
-            orderBy: { price: 'asc' },
-          },
-        },
-        orderBy: [{ isFeatured: 'desc' }, { createdAt: 'desc' }],
-      }),
-      prisma.category.findMany({
-        orderBy: { displayOrder: 'asc' },
-      }),
-    ]);
-
     return {
-      products: (dbProducts as unknown as ProductData[]).map(sanitizeProductForPublic),
-      categories: dbCategories && dbCategories.length > 0 ? (dbCategories as CategoryData[]) : DEFAULT_CATEGORIES,
+      products,
+      categories: full.categories,
     };
   } catch (error) {
     if (process.env.NODE_ENV !== 'production') {

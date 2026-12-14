@@ -5,6 +5,13 @@ export const metadata: Metadata = {
   title: 'Products & Prices | ఉత్పత్తులు & ధరలు',
   description:
     'Fresh milk, thick curd, function curd buckets (5kg, 10kg, 20kg), buttermilk, lassi, paneer, and ghee at Vani Milk Center, Gopuvanipalem.',
+  alternates: { canonical: '/products' },
+  openGraph: {
+    title: 'Products & Prices | Vani Milk Center, Gopuvanipalem',
+    description:
+      'Pick pack size and see live prices for cow/buffalo milk, thick curd, curd buckets, and paneer.',
+    url: '/products',
+  },
 };
 import Navbar from '@/components/customer/Navbar';
 import Footer from '@/components/customer/Footer';
@@ -16,7 +23,7 @@ import ProductsPageHeader from './ProductsPageHeader';
 import { getAllProductsAndCategories } from '@/lib/catalog';
 import type { ProductType } from '@/components/customer/ProductCard';
 
-export const dynamic = 'force-dynamic';
+export const revalidate = 60;
 
 export default async function ProductsPage() {
   const { products, categories } = await getAllProductsAndCategories();

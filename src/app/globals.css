@@ -37,3 +37,32 @@ textarea:focus-visible {
     background: #ffffff !important;
   }
 }
+
+/* GPU-composited hero & splash animations */
+@keyframes dairy-float {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(0, -6px, 0) scale(1.02);
+  }
+}
+
+.animate-dairy-float {
+  animation: dairy-float 6s ease-in-out infinite;
+  will-change: transform;
+}
+
+.cv-section {
+  content-visibility: auto;
+  contain-intrinsic-size: 1px 420px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .animate-dairy-float {
+    animation: none !important;
+  }
+}

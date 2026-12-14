@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { revalidatePath, revalidateTag } from 'next/cache';
 import bcrypt from 'bcryptjs';
 import { prisma, isDatabaseConfigured, getDatabaseInfo } from '@/lib/db';
 import { getCurrentAdmin } from '@/lib/auth';
@@ -198,6 +199,12 @@ export async function POST(request: Request) {
         });
       }
     }
+
+    revalidateTag('catalog');
+    revalidateTag('settings');
+    revalidatePath('/', 'layout');
+    revalidatePath('/');
+    revalidatePath('/products');
 
     return NextResponse.json({
       success: true,

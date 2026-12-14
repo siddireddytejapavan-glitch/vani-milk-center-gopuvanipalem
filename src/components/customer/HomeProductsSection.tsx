@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useDeferredValue } from 'react';
 import Link from 'next/link';
 import { ArrowRight, Search, X } from 'lucide-react';
 import ProductCard, { type ProductType } from '@/components/customer/ProductCard';
@@ -23,14 +23,15 @@ export default function HomeProductsSection({
   const { language, t } = useLanguage();
   const [selectedCategory, setSelectedCategory] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const deferredSearch = useDeferredValue(searchQuery);
 
   const filteredProducts = useMemo(() => {
     let list = [...products];
     if (selectedCategory !== 'all') {
       list = list.filter((p) => p.category?.slug === selectedCategory);
     }
-    if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase().trim();
+    if (deferredSearch.trim()) {
+      const q = deferredSearch.toLowerCase().trim();
       list = list.filter((p) => {
         const loc = getLocalizedProductCopy(p, language);
         return (
@@ -42,7 +43,7 @@ export default function HomeProductsSection({
       });
     }
     return list;
-  }, [products, selectedCategory, searchQuery, language]);
+  }, [products, selectedCategory, deferredSearch, language]);
 
   return (
     <section id="products" className="py-12 sm:py-16 bg-white">

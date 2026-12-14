@@ -1,59 +1,16 @@
 import { NextResponse } from 'next/server';
-import { revalidatePath } from 'next/cache';
+import { revalidatePath, revalidateTag } from 'next/cache';
 import { prisma, isDatabaseConfigured } from '@/lib/db';
 import { getCurrentAdmin } from '@/lib/auth';
 import { cleanWhatsAppNumber } from '@/lib/whatsapp';
-import { DEFAULT_SHOP_SETTINGS } from '@/lib/catalog';
+import { DEFAULT_SHOP_SETTINGS, getShopSettings } from '@/lib/catalog';
 import { alertShopSettingsUpdated } from '@/lib/email';
 
-export const dynamic = 'force-dynamic';
-
 export async function GET() {
-  const cacheHeader = 'public, s-maxage=60, stale-while-revalidate=300';
-
-  if (!isDatabaseConfigured()) {
-    const res = NextResponse.json({ settings: DEFAULT_SHOP_SETTINGS });
-    res.headers.set('Cache-Control', cacheHeader);
-    return res;
-  }
-
-  try {
-    let settings = await prisma.shopSettings.findUnique({
-      where: { id: 'default-settings' },
-    });
-
-    if (!settings) {
-      settings = await prisma.shopSettings.create({
-        data: {
-          id: 'default-settings',
-          shopName: DEFAULT_SHOP_SETTINGS.shopName,
-          phone: DEFAULT_SHOP_SETTINGS.phone,
-          whatsappNumber: DEFAULT_SHOP_SETTINGS.whatsappNumber,
-          address: DEFAULT_SHOP_SETTINGS.address,
-          openingHours: DEFAULT_SHOP_SETTINGS.openingHours,
-          googleMapsUrl: DEFAULT_SHOP_SETTINGS.googleMapsUrl,
-          logoUrl: DEFAULT_SHOP_SETTINGS.logoUrl,
-          aboutDescription: DEFAULT_SHOP_SETTINGS.aboutDescription,
-          bannerText: DEFAULT_SHOP_SETTINGS.bannerText,
-          shopLat: DEFAULT_SHOP_SETTINGS.shopLat,
-          shopLng: DEFAULT_SHOP_SETTINGS.shopLng,
-        },
-      });
-    }
-
-    const response = NextResponse.json({
-      settings: { ...DEFAULT_SHOP_SETTINGS, ...settings },
-    });
-    response.headers.set('Cache-Control', cacheHeader);
-    return response;
-  } catch (error) {
-    if (process.env.NODE_ENV !== 'production') {
-      console.warn('Database error in /api/settings, returning default settings:', (error as Error)?.message || error);
-    }
-    const res = NextResponse.json({ settings: DEFAULT_SHOP_SETTINGS });
-    res.headers.set('Cache-Control', cacheHeader);
-    return res;
-  }
+  const settings = await getShopSettings();
+  const res = NextResponse.json({ settings });
+  res.headers.set('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=300');
+  return res;
 }
 
 export async function PUT(request: Request) {
@@ -157,6 +114,7 @@ export async function PUT(request: Request) {
       },
     });
 
+    revalidateTag('settings');
     revalidatePath('/', 'layout');
     revalidatePath('/');
     revalidatePath('/products');

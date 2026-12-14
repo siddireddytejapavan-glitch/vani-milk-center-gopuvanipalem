@@ -38,16 +38,35 @@ export async function POST(request: Request) {
     }
 
     const bytes = await uploadedFile.arrayBuffer();
-    const buffer = Buffer.from(bytes);
+    let buffer: Buffer = Buffer.from(bytes);
+    let contentType = uploadedFile.type;
+    const origName = uploadedFile.name || 'product.jpg';
+    let ext = path.extname(origName) || '.jpg';
+
+    // Compress raster images (JPEG/PNG/WEBP) cleanly before saving to Supabase Storage
+    if (contentType !== 'image/svg+xml') {
+      try {
+        const sharpMod = await import('sharp');
+        const sharpFn = sharpMod.default || sharpMod;
+        buffer = await sharpFn(buffer)
+          .rotate()
+          .resize({ width: 1200, withoutEnlargement: true })
+          .webp({ quality: 82 })
+          .toBuffer();
+        contentType = 'image/webp';
+        ext = '.webp';
+      } catch {
+        // Proceed with original buffer if sharp is unavailable
+      }
+    }
+
     const base64 = buffer.toString('base64');
-    const dataUrl = `data:${uploadedFile.type};base64,${base64}`;
+    const dataUrl = `data:${contentType};base64,${base64}`;
 
     let finalUrl = dataUrl;
-    const origName = uploadedFile.name || 'product.jpg';
-    const ext = path.extname(origName) || '.jpg';
     const cleanBase =
       path
-        .basename(origName, ext)
+        .basename(origName, path.extname(origName))
         .replace(/[^a-zA-Z0-9_-]/g, '_')
         .slice(0, 30) || 'upload';
     const filename = `${cleanBase}_${Date.now()}${ext}`;
@@ -63,7 +82,8 @@ export async function POST(request: Request) {
         const { error: uploadErr } = await supabaseAdmin.storage
           .from('product-images')
           .upload(storagePath, buffer, {
-            contentType: uploadedFile.type,
+            contentType,
+            cacheControl: '31536000',
             upsert: false,
           });
         if (!uploadErr) {
