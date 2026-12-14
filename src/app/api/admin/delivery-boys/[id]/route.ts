@@ -108,10 +108,11 @@ export async function PATCH(
       details: `Updated delivery boy ${updated.name} (${updated.employeeId || id})`,
     });
 
+    const { passwordHash: _omitted, ...safeUpdated } = updated;
     return NextResponse.json({
       deliveryBoy: {
-        ...updated,
-        isActivated: Boolean(updated.passwordHash),
+        ...safeUpdated,
+        isActivated: Boolean(_omitted),
       },
       invitationToken,
     });

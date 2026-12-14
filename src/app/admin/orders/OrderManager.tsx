@@ -126,12 +126,18 @@ export default function OrderManager({
     reasonKey: string;
   } | null>(null);
 
+  const [originUrl, setOriginUrl] = useState(
+    'https://vani-milk-center-gopuvanipalem.vercel.app'
+  );
+
+  React.useEffect(() => {
+    if (typeof window !== 'undefined' && window.location?.origin) {
+      setOriginUrl(window.location.origin);
+    }
+  }, []);
+
   const getTrackingUrl = (orderCode: string) => {
-    const origin =
-      typeof window !== 'undefined'
-        ? window.location.origin
-        : 'https://vani-milk-center-gopuvanipalem.vercel.app';
-    return `${origin}/track/${orderCode}`;
+    return `${originUrl}/track/${orderCode}`;
   };
 
   const buildCustomerWhatsAppUrl = (order: OrderRecord) => {

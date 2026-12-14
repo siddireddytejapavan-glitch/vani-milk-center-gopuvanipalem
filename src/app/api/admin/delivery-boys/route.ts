@@ -168,11 +168,12 @@ export async function POST(request: Request) {
       details: `Created ${boy.name} (${boy.employeeId}) with invitation token.`,
     });
 
+    const { passwordHash: _omitted, ...safeBoy } = boy;
     return NextResponse.json(
       {
         deliveryBoy: {
-          ...boy,
-          isActivated: false,
+          ...safeBoy,
+          isActivated: Boolean(_omitted),
           pendingInvite: { expiresAt },
         },
         invitationToken: rawInviteToken,

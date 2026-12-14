@@ -204,12 +204,31 @@ export default function DeliveryBoyManager({
                 Dismiss
               </button>
             </div>
-            <p className="text-xs text-sky-900">
-              Employee ID: <strong className="font-mono">{revealedInvite.employeeId}</strong> · Invite Token:{' '}
-              <strong className="font-mono bg-white px-2 py-0.5 rounded border border-sky-200">
-                {revealedInvite.token}
-              </strong>
-            </p>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs text-sky-900">
+                Employee ID: <strong className="font-mono">{revealedInvite.employeeId}</strong> · Invite Token ID:{' '}
+                <strong className="font-mono bg-white px-2 py-0.5 rounded border border-sky-200">
+                  {revealedInvite.token}
+                </strong>
+              </p>
+              <button
+                type="button"
+                onClick={() => copyText('invite-banner', `${revealedInvite.employeeId} / ${revealedInvite.token}`)}
+                className="px-3 py-1 rounded-xl bg-white border border-sky-200 text-xs font-bold text-sky-900 inline-flex items-center gap-1 cursor-pointer"
+              >
+                {copiedId === 'invite-banner' ? (
+                  <>
+                    <Check className="w-3.5 h-3.5 text-emerald-600" />
+                    <span>Copied</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-3.5 h-3.5" />
+                    <span>Copy ID &amp; Token</span>
+                  </>
+                )}
+              </button>
+            </div>
             <p className="text-[11px] text-sky-800">
               Save or share this now — only the cryptographic hash is stored in the database.
             </p>
@@ -228,7 +247,7 @@ export default function DeliveryBoyManager({
           <input
             type="tel"
             required
-            maxLength={10}
+            maxLength={15}
             value={phone}
             onChange={(e) => setPhone(e.target.value)}
             placeholder="10-digit Phone"
@@ -247,7 +266,7 @@ export default function DeliveryBoyManager({
             className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#1E5FA8] hover:bg-[#164A85] text-white font-bold text-sm cursor-pointer disabled:opacity-50"
           >
             {adding ? <Loader2 className="w-4 h-4 animate-spin" /> : <UserPlus className="w-4 h-4" />}
-            <span>Add Rider</span>
+            <span>Add &amp; Generate Token ID</span>
           </button>
         </form>
       </div>
