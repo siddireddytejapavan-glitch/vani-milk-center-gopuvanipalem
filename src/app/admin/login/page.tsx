@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import Image from 'next/image';
 import Link from 'next/link';
 import { Lock, Mail, AlertCircle, ArrowLeft, Loader2, ShieldCheck } from 'lucide-react';
+import InstallAppButton from '@/components/customer/InstallAppButton';
 
 export default function AdminLoginPage() {
   const router = useRouter();
@@ -128,18 +129,31 @@ export default function AdminLoginPage() {
             </div>
           </form>
 
-          <div className="pt-4 border-t border-slate-100 flex items-center justify-between text-xs">
-            <Link
-              href="/"
-              className="inline-flex items-center gap-1.5 text-slate-500 hover:text-sky-600 transition-colors font-semibold"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              <span>Back to Storefront</span>
-            </Link>
+          <div className="pt-4 border-t border-slate-100 space-y-3">
+            <InstallAppButton
+              app="admin"
+              label="Install Admin Panel App"
+              showOnMobile
+              variant="blue"
+              className="w-full justify-center min-h-[44px]"
+            />
 
-            <span className="text-[11px] text-slate-400">
-              Encrypted Session
-            </span>
+            <div className="flex items-center justify-between text-xs">
+              <Link
+                href="/"
+                className="inline-flex items-center gap-1.5 text-slate-500 hover:text-sky-600 transition-colors font-semibold"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>Back to Storefront</span>
+              </Link>
+
+              <Link
+                href="/delivery"
+                className="text-emerald-700 hover:underline font-semibold"
+              >
+                Delivery App →
+              </Link>
+            </div>
           </div>
         </div>
       </div>

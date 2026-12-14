@@ -61,7 +61,7 @@ function testDeliveryChargeFormula() {
 async function testHttpEndpoints() {
   console.log(`\nTesting live Next.js server at ${BASE_URL} ...\n`);
 
-  const publicPages = ['/', '/products', '/cart', '/about', '/contact', '/qr', '/delivery', '/offline', '/manifest.webmanifest', '/sw.js'];
+  const publicPages = ['/', '/products', '/cart', '/about', '/contact', '/qr', '/delivery', '/offline', '/manifest.webmanifest', '/delivery/manifest.webmanifest', '/admin/manifest.webmanifest', '/sw.js'];
   for (const page of publicPages) {
     const res = await fetch(`${BASE_URL}${page}`);
     assert(res.status === 200, `GET ${page} returns 200 (got ${res.status})`);

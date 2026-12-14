@@ -2,11 +2,13 @@ import type { MetadataRoute } from 'next';
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
+    id: '/',
     name: 'Vani Milk Center — Gopuvanipalem',
     short_name: 'Vani Milk',
     description:
       'Fresh milk, thick curd, function curd buckets, and daily milk subscriptions in Gopuvanipalem, Andhra Pradesh.',
     start_url: '/',
+    scope: '/',
     display: 'standalone',
     orientation: 'portrait',
     background_color: '#FFF8E7',

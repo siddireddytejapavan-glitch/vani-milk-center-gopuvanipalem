@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
+import Link from 'next/link';
 import {
   Phone,
   Navigation,
@@ -15,9 +16,11 @@ import {
   XCircle,
   WifiOff,
   UserCheck,
+  ArrowLeft,
 } from 'lucide-react';
 import { useLanguage, type Language } from '@/context/LanguageContext';
 import { generateDeliveryRouteUrl } from '@/lib/whatsapp';
+import InstallAppButton from '@/components/customer/InstallAppButton';
 
 interface ScopedDeliveryOrder {
   id: string;
@@ -408,29 +411,47 @@ export default function DeliveryPortalPage() {
   return (
     <div className="min-h-screen bg-[#FFF8E7] py-6 px-4">
       <div className="max-w-lg mx-auto space-y-5">
-        <header className="bg-white rounded-3xl border border-amber-200 p-4 flex items-center justify-between gap-2 shadow-xs">
-          <div>
-            <h1 className="text-lg font-extrabold text-[#1E5FA8]">
-              {t('deliv.title')}
-            </h1>
-            <p className="text-xs text-[#1F2933]/70">{t('brand.fullName')}</p>
+        <header className="bg-white rounded-3xl border border-amber-200 p-4 space-y-3 shadow-xs">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h1 className="text-lg font-extrabold text-[#1E5FA8]">
+                {t('deliv.title')}
+              </h1>
+              <p className="text-xs text-[#1F2933]/70">{t('brand.fullName')}</p>
+            </div>
+
+            <div className="flex items-center gap-1 bg-[#FFF8E7] p-1 rounded-xl border border-amber-200">
+              {languages.map((lang) => (
+                <button
+                  key={lang.code}
+                  type="button"
+                  onClick={() => setLanguage(lang.code)}
+                  className={`px-2 py-1 rounded-lg text-xs font-bold cursor-pointer ${
+                    language === lang.code
+                      ? 'bg-[#1E5FA8] text-white'
+                      : 'text-[#1F2933]'
+                  }`}
+                >
+                  {lang.label}
+                </button>
+              ))}
+            </div>
           </div>
 
-          <div className="flex items-center gap-1 bg-[#FFF8E7] p-1 rounded-xl border border-amber-200">
-            {languages.map((lang) => (
-              <button
-                key={lang.code}
-                type="button"
-                onClick={() => setLanguage(lang.code)}
-                className={`px-2 py-1 rounded-lg text-xs font-bold cursor-pointer ${
-                  language === lang.code
-                    ? 'bg-[#1E5FA8] text-white'
-                    : 'text-[#1F2933]'
-                }`}
-              >
-                {lang.label}
-              </button>
-            ))}
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-amber-100">
+            <InstallAppButton
+              app="delivery"
+              label="Install Delivery App"
+              showOnMobile
+              variant="green"
+            />
+            <Link
+              href="/"
+              className="inline-flex items-center gap-1 text-xs font-bold text-[#1E5FA8] hover:underline"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Customer App</span>
+            </Link>
           </div>
         </header>
 

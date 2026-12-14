@@ -4,6 +4,7 @@ Two separate Android configurations are included in the repository so Customers 
 
 1. **Customer App (`capacitor.customer.config.ts`)** — `com.vanimilkcenter.customer`
 2. **Delivery Partner App (`capacitor.delivery.config.ts`)** — `com.vanimilkcenter.delivery` (opens `/delivery` directly)
+3. **Admin Panel App (`capacitor.admin.config.ts`)** — `com.vanimilkcenter.admin` (opens `/admin` directly)
 
 ## Prerequisites (Not installed in the headless build environment)
 - Node.js 20+

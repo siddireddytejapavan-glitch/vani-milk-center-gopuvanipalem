@@ -22,6 +22,7 @@ import {
   ClipboardList,
   Bell,
 } from 'lucide-react';
+import InstallAppButton from '@/components/customer/InstallAppButton';
 
 interface AdminNotification {
   id: string;
@@ -146,18 +147,41 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
             );
           })}
 
-          <div className="pt-6 mt-6 border-t border-slate-800">
+          <div className="pt-6 mt-6 border-t border-slate-800 space-y-1.5">
+            <p className="px-3.5 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+              Connected Apps
+            </p>
             <Link
               href="/"
               target="_blank"
-              className="flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+              className="flex items-center justify-between px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
             >
               <div className="flex items-center gap-2.5">
                 <Store className="w-4 h-4 text-emerald-400" />
-                <span>View Storefront</span>
+                <span>Customer App</span>
               </div>
               <ExternalLink className="w-3.5 h-3.5" />
             </Link>
+            <Link
+              href="/delivery"
+              target="_blank"
+              className="flex items-center justify-between px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+            >
+              <div className="flex items-center gap-2.5">
+                <Truck className="w-4 h-4 text-sky-400" />
+                <span>Delivery Boy App</span>
+              </div>
+              <ExternalLink className="w-3.5 h-3.5" />
+            </Link>
+            <div className="pt-1 px-1">
+              <InstallAppButton
+                app="admin"
+                label="Install Admin App"
+                showOnMobile
+                variant="slate"
+                className="w-full justify-center"
+              />
+            </div>
           </div>
         </nav>
 
@@ -294,12 +318,28 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
               </div>
             )}
 
+            <InstallAppButton
+              app="admin"
+              label="Install Admin"
+              showOnMobile
+              variant="blue"
+            />
+
+            <Link
+              href="/delivery"
+              target="_blank"
+              className="hidden md:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold text-[#218048] bg-[#E9F7EF] hover:bg-emerald-100 border border-emerald-200 transition-colors"
+            >
+              <Truck className="w-3.5 h-3.5" />
+              <span>Delivery App</span>
+            </Link>
+
             <Link
               href="/"
               target="_blank"
               className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold text-[#1E5FA8] bg-[#EAF2FB] hover:bg-sky-100 border border-sky-200 transition-colors"
             >
-              <span>View Storefront</span>
+              <span>Customer App</span>
               <ExternalLink className="w-3.5 h-3.5" />
             </Link>
 

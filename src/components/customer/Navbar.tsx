@@ -4,7 +4,7 @@ import React, { useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { usePathname } from 'next/navigation';
-import { ShoppingBag, Phone, Menu, X, Globe } from 'lucide-react';
+import { ShoppingBag, Phone, Menu, X, Globe, ShieldCheck, Truck } from 'lucide-react';
 import { useCart } from '@/context/CartContext';
 import { useShopSettings } from '@/context/ShopSettingsContext';
 import { useLanguage, type Language } from '@/context/LanguageContext';
@@ -106,8 +106,18 @@ export default function Navbar() {
               ))}
             </div>
 
-            {/* Install PWA Button */}
-            <InstallAppButton />
+            {/* Install Customer PWA Button */}
+            <InstallAppButton app="customer" />
+
+            {/* Admin Panel Login Icon (no credentials exposed) */}
+            <Link
+              href="/admin/login"
+              aria-label="Admin Panel"
+              title="Admin Panel"
+              className="min-h-[44px] min-w-[44px] px-2.5 rounded-xl bg-slate-100 hover:bg-[#EAF2FB] text-[#1E5FA8] flex items-center justify-center transition-colors border border-slate-200"
+            >
+              <ShieldCheck className="w-5 h-5" aria-hidden="true" />
+            </Link>
 
             {/* Desktop Call Button */}
             <a
@@ -167,6 +177,28 @@ export default function Navbar() {
               </Link>
             );
           })}
+
+          <div className="pt-3 mt-2 border-t border-slate-100 space-y-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <InstallAppButton app="customer" showOnMobile className="flex-1 justify-center min-h-[46px]" />
+              <Link
+                href="/delivery"
+                onClick={() => setMobileMenuOpen(false)}
+                className="inline-flex items-center justify-center gap-1.5 min-h-[46px] px-3.5 rounded-xl bg-[#E9F7EF] text-[#218048] border border-emerald-200 text-xs font-bold"
+              >
+                <Truck className="w-4 h-4" aria-hidden="true" />
+                <span>Delivery App</span>
+              </Link>
+              <Link
+                href="/admin/login"
+                onClick={() => setMobileMenuOpen(false)}
+                className="inline-flex items-center justify-center gap-1.5 min-h-[46px] px-3.5 rounded-xl bg-slate-100 text-[#1E5FA8] border border-slate-200 text-xs font-bold"
+              >
+                <ShieldCheck className="w-4 h-4" aria-hidden="true" />
+                <span>Admin Panel</span>
+              </Link>
+            </div>
+          </div>
         </div>
       )}
     </header>

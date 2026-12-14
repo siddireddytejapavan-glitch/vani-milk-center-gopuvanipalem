@@ -209,11 +209,29 @@ test.describe('Vani Milk Center — Storefront, Security, PWA & Scenarios A–K'
     await expect(page.getByText(/Live GPS Active/i)).toBeVisible();
   });
 
-  test('Scenario J & K: Manifest, Offline fallback & QR poster render properly', async ({ page, request }) => {
-    const manifestRes = await request.get('/manifest.webmanifest');
-    expect(manifestRes.status()).toBe(200);
-    const manifest = await manifestRes.json();
-    expect(manifest.display).toBe('standalone');
+  test('Scenario J & K: All 3 App Manifests, Menu Bar Admin Icon, Offline fallback & QR poster render properly', async ({ page, request }) => {
+    for (const [mPath, expectedStart] of [
+      ['/manifest.webmanifest', '/'],
+      ['/delivery/manifest.webmanifest', '/delivery'],
+      ['/admin/manifest.webmanifest', '/admin'],
+    ]) {
+      const mRes = await request.get(mPath);
+      expect(mRes.status()).toBe(200);
+      const manifest = await mRes.json();
+      expect(manifest.display).toBe('standalone');
+      expect(manifest.start_url).toBe(expectedStart);
+    }
+
+    await page.goto('/');
+    await expect(page.locator('a[href="/admin/login"]').first()).toBeVisible();
+
+    await page.goto('/admin/login');
+    await expect(page.getByRole('button', { name: /Install Admin Panel App/i })).toBeVisible();
+    await expect(page.locator('input[type="email"]')).toHaveValue('');
+    await expect(page.locator('input[type="password"]')).toHaveValue('');
+
+    await page.goto('/delivery');
+    await expect(page.getByRole('button', { name: /Install Delivery App/i })).toBeVisible();
 
     await page.goto('/offline');
     await expect(page.getByText('You are currently offline')).toBeVisible();

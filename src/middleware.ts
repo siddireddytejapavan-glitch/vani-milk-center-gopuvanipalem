@@ -7,7 +7,11 @@ export async function middleware(request: NextRequest) {
   const token = request.cookies.get('dairy_admin_token')?.value;
   const session = token ? await verifyAdminJwtEdge(token) : null;
 
-  if (pathname.startsWith('/admin') && pathname !== '/admin/login') {
+  if (
+    pathname.startsWith('/admin') &&
+    pathname !== '/admin/login' &&
+    pathname !== '/admin/manifest.webmanifest'
+  ) {
     if (!session) {
       const loginUrl = new URL('/admin/login', request.url);
       loginUrl.searchParams.set('redirect', pathname);

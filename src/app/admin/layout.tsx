@@ -3,7 +3,13 @@ import React from 'react';
 import AdminShell from './AdminShell';
 
 export const metadata: Metadata = {
-  title: 'Admin Panel',
+  title: 'Admin Panel | Vani Milk Center',
+  manifest: '/admin/manifest.webmanifest',
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: 'default',
+    title: 'Vani Admin',
+  },
   robots: {
     index: false,
     follow: false,
