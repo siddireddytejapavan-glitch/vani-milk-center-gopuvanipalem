@@ -8,7 +8,7 @@ CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 -- 1. profiles
 CREATE TABLE IF NOT EXISTS public.profiles (
   id TEXT PRIMARY KEY,
-  user_id UUID UNIQUE REFERENCES auth.users(id) ON DELETE CASCADE,
+  user_id TEXT UNIQUE,
   full_name TEXT NOT NULL,
   phone TEXT,
   role TEXT NOT NULL DEFAULT 'CUSTOMER' CHECK (role IN ('CUSTOMER', 'DELIVERY_BOY', 'ADMIN')),
@@ -394,8 +394,8 @@ CREATE POLICY "Public read approved reviews" ON public.reviews FOR SELECT TO ano
 CREATE POLICY "Public read delivery rules" ON public.delivery_fee_rules FOR SELECT TO anon, authenticated USING (is_active = TRUE);
 
 -- Authenticated user profile isolation
-CREATE POLICY "Users read own profile" ON public.profiles FOR SELECT TO authenticated USING ((select auth.uid()) = user_id);
-CREATE POLICY "Users update own profile" ON public.profiles FOR UPDATE TO authenticated USING ((select auth.uid()) = user_id) WITH CHECK ((select auth.uid()) = user_id);
+CREATE POLICY "Users read own profile" ON public.profiles FOR SELECT TO authenticated USING ((select auth.uid())::text = user_id);
+CREATE POLICY "Users update own profile" ON public.profiles FOR UPDATE TO authenticated USING ((select auth.uid())::text = user_id) WITH CHECK ((select auth.uid())::text = user_id);
 
 -- All privileged mutations and private tables (orders, delivery_boys, delivery_boy_tokens,
 -- inventory, audit_logs, payments, notifications) are accessed exclusively via server-side

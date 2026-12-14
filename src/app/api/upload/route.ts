@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getCurrentAdmin } from '@/lib/auth';
+import { getSupabaseServerAdmin } from '@/lib/supabase';
 import { writeFile, mkdir } from 'fs/promises';
 import path from 'path';
 
@@ -42,20 +43,50 @@ export async function POST(request: Request) {
     const dataUrl = `data:${uploadedFile.type};base64,${base64}`;
 
     let finalUrl = dataUrl;
+    const origName = uploadedFile.name || 'product.jpg';
+    const ext = path.extname(origName) || '.jpg';
+    const cleanBase =
+      path
+        .basename(origName, ext)
+        .replace(/[^a-zA-Z0-9_-]/g, '_')
+        .slice(0, 30) || 'upload';
+    const filename = `${cleanBase}_${Date.now()}${ext}`;
+
+    // Upload to Supabase Storage bucket ('product-images') when configured
+    const supabaseAdmin = getSupabaseServerAdmin();
+    if (supabaseAdmin) {
+      try {
+        await supabaseAdmin.storage
+          .createBucket('product-images', { public: true })
+          .catch(() => {});
+        const storagePath = `products/${filename}`;
+        const { error: uploadErr } = await supabaseAdmin.storage
+          .from('product-images')
+          .upload(storagePath, buffer, {
+            contentType: uploadedFile.type,
+            upsert: false,
+          });
+        if (!uploadErr) {
+          const { data: pub } = supabaseAdmin.storage
+            .from('product-images')
+            .getPublicUrl(storagePath);
+          if (pub?.publicUrl) {
+            return NextResponse.json({
+              message: 'Image uploaded to Supabase Storage',
+              url: pub.publicUrl,
+            });
+          }
+        }
+      } catch (sbErr) {
+        console.warn('Supabase storage upload skipped, falling back:', sbErr);
+      }
+    }
+
     // In local development, optionally save to public/uploads if filesystem is writable
     if (process.env.NODE_ENV !== 'production') {
       try {
         const uploadsDir = path.join(process.cwd(), 'public', 'uploads');
         await mkdir(uploadsDir, { recursive: true });
-
-        const origName = uploadedFile.name || 'product.jpg';
-        const ext = path.extname(origName) || '.jpg';
-        const cleanBase =
-          path
-            .basename(origName, ext)
-            .replace(/[^a-zA-Z0-9_-]/g, '_')
-            .slice(0, 30) || 'upload';
-        const filename = `${cleanBase}_${Date.now()}${ext}`;
         const filePath = path.join(uploadsDir, filename);
 
         await writeFile(filePath, buffer);
