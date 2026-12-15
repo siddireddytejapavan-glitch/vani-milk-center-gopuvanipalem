@@ -20,6 +20,7 @@ import {
 import Navbar from '@/components/customer/Navbar';
 import Footer from '@/components/customer/Footer';
 import MobileBottomBar from '@/components/customer/MobileBottomBar';
+import UpiPaymentBox from '@/components/customer/UpiPaymentBox';
 import { useLanguage } from '@/context/LanguageContext';
 import { useShopSettings } from '@/context/ShopSettingsContext';
 import { formatINR } from '@/lib/utils';
@@ -41,6 +42,12 @@ interface TrackedOrder {
   totalAmount: number;
   paymentMethod?: string;
   paymentStatus?: string;
+  upiTransactionRef?: string | null;
+  paymentConfirmedAt?: string | null;
+  paymentVerificationNotes?: string | null;
+  upiQrImageUrl?: string;
+  upiId?: string;
+  upiRecipientName?: string;
   shopLat?: number | null;
   shopLng?: number | null;
   customerLat?: number | null;
@@ -440,7 +447,45 @@ export default function CustomerOrderTrackingPage() {
                   <span>{t('track.grandTotal')}</span>
                   <span>{formatINR(order.totalAmount)}</span>
                 </div>
+                <div className="flex justify-between pt-2 border-t border-amber-200 text-xs">
+                  <span className="text-[#1F2933]/75">{t('cart.paymentMethod')}</span>
+                  <span className="font-bold text-[#1F2933]">
+                    {order.paymentMethod === 'UPI' ? 'UPI QR' : 'Cash on Delivery (COD)'} ·{' '}
+                    <span
+                      className={
+                        order.paymentStatus === 'PAID'
+                          ? 'text-[#2E9E5B]'
+                          : order.paymentStatus === 'VERIFICATION_PENDING'
+                          ? 'text-amber-700'
+                          : order.paymentStatus === 'FAILED'
+                          ? 'text-rose-600'
+                          : 'text-[#1E5FA8]'
+                      }
+                    >
+                      {order.paymentStatus === 'VERIFICATION_PENDING'
+                        ? 'Verification Pending'
+                        : order.paymentStatus || 'PENDING'}
+                    </span>
+                  </span>
+                </div>
               </div>
+
+              {order.paymentMethod === 'UPI' && (
+                <UpiPaymentBox
+                  qrImageUrl={order.upiQrImageUrl || settings.upiQrImageUrl || '/images/shop-upi-qr.jpg'}
+                  recipientName={order.upiRecipientName || settings.upiRecipientName || settings.shopName}
+                  upiId={order.upiId ?? settings.upiId ?? ''}
+                  amount={order.totalAmount}
+                  orderCode={order.orderCode}
+                  paymentStatus={order.paymentStatus}
+                  existingUtr={order.upiTransactionRef}
+                  verificationNotes={order.paymentVerificationNotes}
+                  headingText={t('cart.scanPayTitle')}
+                  totalLabelText={t('cart.totalToPay')}
+                  submitLabelText={t('cart.upiSubmitConfirmationBtn')}
+                  onConfirmed={() => fetchOrder(true)}
+                />
+              )}
 
               {/* Ordered Items */}
               {order.items.length > 0 && (

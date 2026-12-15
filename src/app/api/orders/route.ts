@@ -45,6 +45,7 @@ export async function POST(request: Request) {
       deliveryBoyId,
       overrideDeliveryCharge,
       customDistanceKm,
+      idempotencyKey,
     } = body;
 
     if (!customerName || typeof customerName !== 'string' || !customerName.trim()) {
@@ -68,6 +69,87 @@ export async function POST(request: Request) {
 
     if (!items || !Array.isArray(items) || items.length === 0) {
       return NextResponse.json({ error: 'Order must contain at least one item.' }, { status: 400 });
+    }
+
+    const cleanIdempotencyKey =
+      typeof idempotencyKey === 'string' && idempotencyKey.trim()
+        ? idempotencyKey.trim().slice(0, 100)
+        : null;
+
+    if (cleanIdempotencyKey && isDatabaseConfigured()) {
+      try {
+        const existingDup = await prisma.order.findUnique({
+          where: { idempotencyKey: cleanIdempotencyKey },
+          include: {
+            items: true,
+            deliveryBoy: { select: { id: true, name: true, phone: true } },
+          },
+        });
+        if (existingDup) {
+          const settings = await getShopSettings();
+          const originHeader = request.headers.get('origin');
+          const hostHeader = request.headers.get('host');
+          const baseUrl =
+            originHeader ||
+            (hostHeader ? `https://${hostHeader}` : process.env.NEXT_PUBLIC_SITE_URL || '');
+          const trackingUrl = baseUrl
+            ? `${baseUrl.replace(/\/$/, '')}/track/${existingDup.orderCode}`
+            : `/track/${existingDup.orderCode}`;
+          const targetWhatsAppNumber = cleanWhatsAppNumber(
+            settings.whatsappNumber || process.env.SHOP_WHATSAPP_NUMBER || '917995597719'
+          );
+          const whatsAppMessage = generateOrderWhatsAppMessage({
+            orderCode: existingDup.orderCode,
+            customerName: existingDup.customerName,
+            customerPhone: existingDup.customerPhone,
+            address: existingDup.address,
+            items: existingDup.items.map((it) => ({
+              productName: it.productName,
+              packSize: it.packSize,
+              quantity: it.quantity,
+              unitPrice: it.unitPrice,
+              totalPrice: it.totalPrice,
+            })),
+            subtotalAmount: existingDup.subtotalAmount,
+            deliveryCharge: existingDup.deliveryCharge,
+            distanceKm: existingDup.distanceKm,
+            isFirstOrder: existingDup.isFirstOrder,
+            totalAmount: existingDup.totalAmount,
+            notes: `Payment: ${existingDup.paymentMethod}`,
+            latitude: existingDup.customerLat,
+            longitude: existingDup.customerLng,
+            trackingUrl,
+          });
+          return NextResponse.json(
+            {
+              message: 'Order already created',
+              duplicatePrevented: true,
+              order: existingDup,
+              orderCode: existingDup.orderCode,
+              trackingUrl,
+              whatsAppLink: generateWhatsAppLink(targetWhatsAppNumber, whatsAppMessage),
+              whatsAppMessage,
+              subtotal: existingDup.subtotalAmount,
+              distanceKm: existingDup.distanceKm,
+              estimatedMinutes: existingDup.estimatedMinutes,
+              deliveryCharge: existingDup.deliveryCharge,
+              deliveryStatus: existingDup.distanceKm === null ? 'unavailable' : 'ok',
+              isFirstOrder: existingDup.isFirstOrder,
+              grandTotal: existingDup.totalAmount,
+              paymentMethod: existingDup.paymentMethod,
+              paymentStatus: existingDup.paymentStatus,
+              upiQrImageUrl: settings.upiQrImageUrl || '/images/shop-upi-qr.jpg',
+              upiId: settings.upiId || '',
+              upiRecipientName: settings.upiRecipientName || settings.shopName,
+            },
+            { status: 200 }
+          );
+        }
+      } catch (dupErr) {
+        if (process.env.NODE_ENV !== 'production') {
+          console.warn('Idempotency check warning:', dupErr);
+        }
+      }
     }
 
     const admin = await getCurrentAdmin();
@@ -279,6 +361,7 @@ export async function POST(request: Request) {
               placedAt: now,
               isFunctionOrder,
               deliveryBoyId: assignedBoyId,
+              idempotencyKey: cleanIdempotencyKey,
               items: {
                 create: verifiedOrderItems.map((vi) => ({
                   productId: vi.productId.startsWith('prod-') ? null : vi.productId,
@@ -443,6 +526,11 @@ export async function POST(request: Request) {
         deliveryStatus: estimate.status,
         isFirstOrder: estimate.isFirstOrder,
         grandTotal,
+        paymentMethod: validPaymentMethod,
+        paymentStatus: 'PENDING',
+        upiQrImageUrl: settings.upiQrImageUrl || '/images/shop-upi-qr.jpg',
+        upiId: settings.upiId || '',
+        upiRecipientName: settings.upiRecipientName || settings.shopName,
       },
       { status: 201 }
     );
@@ -470,12 +558,20 @@ export async function GET(request: Request) {
 
     const { searchParams } = new URL(request.url);
     const status = searchParams.get('status');
+    const paymentMethodFilter = searchParams.get('paymentMethod');
+    const paymentStatusFilter = searchParams.get('paymentStatus');
     const isFunctionOnly = searchParams.get('function') === 'true';
     const search = searchParams.get('search');
 
     const whereClause: Record<string, unknown> = {};
     if (status && status !== 'all') {
       whereClause.status = status;
+    }
+    if (paymentMethodFilter && paymentMethodFilter !== 'all') {
+      whereClause.paymentMethod = paymentMethodFilter;
+    }
+    if (paymentStatusFilter && paymentStatusFilter !== 'all') {
+      whereClause.paymentStatus = paymentStatusFilter;
     }
     if (isFunctionOnly) {
       whereClause.isFunctionOrder = true;
@@ -487,22 +583,62 @@ export async function GET(request: Request) {
         { customerName: { contains: q, mode: 'insensitive' } },
         { customerPhone: { contains: q, mode: 'insensitive' } },
         { address: { contains: q, mode: 'insensitive' } },
+        { upiTransactionRef: { contains: q, mode: 'insensitive' } },
         { id: { contains: q, mode: 'insensitive' } },
       ];
     }
 
-    const orders = await prisma.order.findMany({
-      where: whereClause,
-      include: {
-        items: true,
-        deliveryBoy: {
-          select: { id: true, name: true, phone: true, employeeId: true },
+    const [orders, allSummaryOrders] = await Promise.all([
+      prisma.order.findMany({
+        where: whereClause,
+        include: {
+          items: true,
+          deliveryBoy: {
+            select: { id: true, name: true, phone: true, employeeId: true },
+          },
         },
-      },
-      orderBy: { createdAt: 'desc' },
-    });
+        orderBy: { createdAt: 'desc' },
+      }),
+      prisma.order.findMany({
+        where: { status: { not: 'Cancelled' } },
+        select: {
+          paymentMethod: true,
+          paymentStatus: true,
+          totalAmount: true,
+        },
+      }),
+    ]);
 
-    return NextResponse.json({ orders });
+    const paymentSummary = allSummaryOrders.reduce(
+      (acc, o) => {
+        if (o.paymentStatus === 'PAID') {
+          acc.confirmedPaidTotal += o.totalAmount;
+          acc.confirmedPaidCount += 1;
+        } else if (o.paymentStatus === 'VERIFICATION_PENDING') {
+          acc.verificationPendingTotal += o.totalAmount;
+          acc.verificationPendingCount += 1;
+        } else if (o.paymentMethod === 'COD' && o.paymentStatus === 'PENDING') {
+          acc.codPendingTotal += o.totalAmount;
+          acc.codPendingCount += 1;
+        } else if (o.paymentMethod === 'UPI' && o.paymentStatus === 'PENDING') {
+          acc.upiPendingTotal += o.totalAmount;
+          acc.upiPendingCount += 1;
+        }
+        return acc;
+      },
+      {
+        confirmedPaidTotal: 0,
+        confirmedPaidCount: 0,
+        verificationPendingTotal: 0,
+        verificationPendingCount: 0,
+        codPendingTotal: 0,
+        codPendingCount: 0,
+        upiPendingTotal: 0,
+        upiPendingCount: 0,
+      }
+    );
+
+    return NextResponse.json({ orders, paymentSummary });
   } catch (error) {
     console.warn('Error fetching orders:', (error as Error)?.message || error);
     return NextResponse.json({ orders: [] });

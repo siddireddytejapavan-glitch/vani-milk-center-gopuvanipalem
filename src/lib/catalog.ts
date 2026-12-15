@@ -78,6 +78,9 @@ export interface ShopSettingsData {
   minDeliveryCharge: number;
   maxDeliveryKm: number;
   repeatFreeZoneCharge: number;
+  upiQrImageUrl?: string;
+  upiId?: string | null;
+  upiRecipientName?: string | null;
 }
 
 export const DEFAULT_SHOP_SETTINGS: ShopSettingsData = {
@@ -107,6 +110,9 @@ export const DEFAULT_SHOP_SETTINGS: ShopSettingsData = {
   minDeliveryCharge: 10,
   maxDeliveryKm: 10,
   repeatFreeZoneCharge: 0,
+  upiQrImageUrl: '/images/shop-upi-qr.jpg',
+  upiId: null,
+  upiRecipientName: 'Vani Milk Center',
 };
 
 export const DEFAULT_CATEGORIES: CategoryData[] = [
@@ -313,6 +319,9 @@ const fetchShopSettingsCached = unstable_cache(
         minDeliveryCharge: true,
         maxDeliveryKm: true,
         repeatFreeZoneCharge: true,
+        upiQrImageUrl: true,
+        upiId: true,
+        upiRecipientName: true,
       },
     });
     if (!settings) {

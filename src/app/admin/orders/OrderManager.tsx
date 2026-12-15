@@ -13,6 +13,13 @@ import {
   Truck,
   Calculator,
   Edit3,
+  CheckCircle2,
+  XCircle,
+  QrCode,
+  Banknote,
+  ShieldCheck,
+  Clock,
+  ExternalLink,
 } from 'lucide-react';
 import { formatINR, formatDate } from '@/lib/utils';
 import {
@@ -39,6 +46,12 @@ export interface OrderRecord {
   preferredTime?: string | null;
   paymentMethod?: string;
   paymentStatus?: string;
+  upiTransactionRef?: string | null;
+  paymentScreenshotUrl?: string | null;
+  paymentConfirmedAt?: string | Date | null;
+  paymentVerifiedBy?: string | null;
+  paymentVerifiedAt?: string | Date | null;
+  paymentVerificationNotes?: string | null;
   failureReason?: string | null;
   notes: string | null;
   subtotalAmount: number;
@@ -92,9 +105,13 @@ export default function OrderManager({
 }) {
   const [orders, setOrders] = useState<OrderRecord[]>(initialOrders);
   const [statusFilter, setStatusFilter] = useState('all');
+  const [paymentMethodFilter, setPaymentMethodFilter] = useState('all');
+  const [paymentStatusFilter, setPaymentStatusFilter] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [verifyNotesById, setVerifyNotesById] = useState<Record<string, string>>({});
+  const [previewScreenshotUrl, setPreviewScreenshotUrl] = useState<string | null>(null);
 
   // Override delivery charge inline state
   const [overrideOrderId, setOverrideOrderId] = useState<string | null>(null);
@@ -291,15 +308,52 @@ export default function OrderManager({
     }
   };
 
+  const paymentSummary = orders.reduce(
+    (acc, o) => {
+      if (o.status === 'Cancelled') return acc;
+      if (o.paymentStatus === 'PAID') {
+        acc.confirmedPaidTotal += o.totalAmount;
+        acc.confirmedPaidCount += 1;
+      } else if (o.paymentStatus === 'VERIFICATION_PENDING') {
+        acc.verificationPendingTotal += o.totalAmount;
+        acc.verificationPendingCount += 1;
+      } else if (o.paymentMethod === 'COD') {
+        acc.codPendingTotal += o.totalAmount;
+        acc.codPendingCount += 1;
+      } else if (o.paymentMethod === 'UPI') {
+        acc.upiPendingTotal += o.totalAmount;
+        acc.upiPendingCount += 1;
+      }
+      return acc;
+    },
+    {
+      confirmedPaidTotal: 0,
+      confirmedPaidCount: 0,
+      verificationPendingTotal: 0,
+      verificationPendingCount: 0,
+      codPendingTotal: 0,
+      codPendingCount: 0,
+      upiPendingTotal: 0,
+      upiPendingCount: 0,
+    }
+  );
+
   const filteredOrders = orders.filter((o) => {
     if (statusFilter !== 'all' && o.status !== statusFilter) return false;
+    if (paymentMethodFilter !== 'all' && (o.paymentMethod || 'COD') !== paymentMethodFilter) {
+      return false;
+    }
+    if (paymentStatusFilter !== 'all' && (o.paymentStatus || 'PENDING') !== paymentStatusFilter) {
+      return false;
+    }
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase();
       return (
         (o.orderCode || '').toLowerCase().includes(q) ||
         o.customerName.toLowerCase().includes(q) ||
         o.customerPhone.includes(q) ||
-        o.address.toLowerCase().includes(q)
+        o.address.toLowerCase().includes(q) ||
+        (o.upiTransactionRef || '').toLowerCase().includes(q)
       );
     }
     return true;
@@ -360,6 +414,94 @@ export default function OrderManager({
           </div>
         </div>
       )}
+
+      {/* Payment Summary Cards */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <button
+          type="button"
+          onClick={() => {
+            setPaymentMethodFilter('all');
+            setPaymentStatusFilter('PAID');
+          }}
+          className="text-left bg-emerald-50 border border-emerald-200 rounded-2xl p-4 cursor-pointer hover:border-emerald-300 transition-colors"
+        >
+          <span className="text-[11px] font-bold uppercase text-emerald-700 flex items-center gap-1">
+            <ShieldCheck className="w-3.5 h-3.5" />
+            <span>Confirmed Paid</span>
+          </span>
+          <p className="text-xl font-black text-emerald-900 mt-1">
+            {formatINR(paymentSummary.confirmedPaidTotal)}
+          </p>
+          <span className="text-[11px] font-semibold text-emerald-700">
+            {paymentSummary.confirmedPaidCount} orders verified
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setPaymentMethodFilter('UPI');
+            setPaymentStatusFilter('VERIFICATION_PENDING');
+          }}
+          className={`text-left rounded-2xl p-4 border cursor-pointer transition-colors ${
+            paymentSummary.verificationPendingCount > 0
+              ? 'bg-amber-50 border-amber-300 hover:border-amber-400'
+              : 'bg-white border-slate-200 hover:border-slate-300'
+          }`}
+        >
+          <span className="text-[11px] font-bold uppercase text-amber-800 flex items-center gap-1">
+            <Clock className="w-3.5 h-3.5" />
+            <span>UPI Verify Queue</span>
+          </span>
+          <p className="text-xl font-black text-amber-950 mt-1">
+            {formatINR(paymentSummary.verificationPendingTotal)}
+          </p>
+          <span className="text-[11px] font-semibold text-amber-800">
+            {paymentSummary.verificationPendingCount} waiting review
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setPaymentMethodFilter('COD');
+            setPaymentStatusFilter('PENDING');
+          }}
+          className="text-left bg-white border border-slate-200 rounded-2xl p-4 cursor-pointer hover:border-slate-300 transition-colors"
+        >
+          <span className="text-[11px] font-bold uppercase text-[#1E5FA8] flex items-center gap-1">
+            <Banknote className="w-3.5 h-3.5" />
+            <span>COD Cash Pending</span>
+          </span>
+          <p className="text-xl font-black text-slate-900 mt-1">
+            {formatINR(paymentSummary.codPendingTotal)}
+          </p>
+          <span className="text-[11px] font-semibold text-slate-600">
+            {paymentSummary.codPendingCount} awaiting collection
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setPaymentMethodFilter('all');
+            setPaymentStatusFilter('all');
+            setStatusFilter('all');
+          }}
+          className="text-left bg-slate-50 border border-slate-200 rounded-2xl p-4 cursor-pointer hover:border-slate-300 transition-colors"
+        >
+          <span className="text-[11px] font-bold uppercase text-slate-600 flex items-center gap-1">
+            <QrCode className="w-3.5 h-3.5" />
+            <span>UPI Unconfirmed</span>
+          </span>
+          <p className="text-xl font-black text-slate-900 mt-1">
+            {formatINR(paymentSummary.upiPendingTotal)}
+          </p>
+          <span className="text-[11px] font-semibold text-slate-600">
+            {paymentSummary.upiPendingCount} awaiting UTR (Show All)
+          </span>
+        </button>
+      </div>
 
       {/* Estimated Delivery Charge Tester */}
       <div className="bg-white rounded-3xl border border-slate-200 p-5 shadow-xs space-y-3">
@@ -423,23 +565,47 @@ export default function OrderManager({
       </div>
 
       {/* Filters */}
-      <div className="bg-white rounded-3xl border border-slate-200 p-4 flex flex-col sm:flex-row gap-3">
-        <div className="relative flex-1">
+      <div className="bg-white rounded-3xl border border-slate-200 p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3">
+        <div className="relative lg:col-span-5">
           <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
           <input
             type="search"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search VMC-1024, customer name, phone, address..."
+            placeholder="Search VMC-1024, customer, phone, address, UTR..."
             className="w-full pl-10 pr-4 py-2 rounded-xl bg-slate-50 border border-slate-200 text-sm"
           />
         </div>
         <select
+          value={paymentMethodFilter}
+          onChange={(e) => setPaymentMethodFilter(e.target.value)}
+          aria-label="Filter by payment method"
+          className="lg:col-span-2 px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold"
+        >
+          <option value="all">All Methods</option>
+          <option value="COD">COD Only</option>
+          <option value="UPI">UPI Only</option>
+        </select>
+        <select
+          value={paymentStatusFilter}
+          onChange={(e) => setPaymentStatusFilter(e.target.value)}
+          aria-label="Filter by payment status"
+          className="lg:col-span-3 px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold"
+        >
+          <option value="all">All Payment Statuses</option>
+          <option value="VERIFICATION_PENDING">UPI Verification Pending</option>
+          <option value="PENDING">Pending / Unpaid</option>
+          <option value="PAID">Paid (Verified)</option>
+          <option value="FAILED">Rejected / Failed</option>
+          <option value="REFUNDED">Refunded</option>
+        </select>
+        <select
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value)}
-          className="px-4 py-2 rounded-xl bg-slate-50 border border-slate-200 text-sm font-bold"
+          aria-label="Filter by order status"
+          className="lg:col-span-2 px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold"
         >
-          <option value="all">All Statuses</option>
+          <option value="all">All Order Statuses</option>
           {STATUS_OPTIONS.map((s) => (
             <option key={s} value={s}>
               {s}
@@ -489,11 +655,20 @@ export default function OrderManager({
                     className={`px-2.5 py-1.5 rounded-xl border text-xs font-bold ${
                       order.paymentStatus === 'PAID'
                         ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
-                        : 'bg-amber-50 border-amber-200 text-amber-800'
+                        : order.paymentStatus === 'VERIFICATION_PENDING'
+                        ? 'bg-amber-100 border-amber-300 text-amber-900'
+                        : order.paymentStatus === 'FAILED'
+                        ? 'bg-rose-50 border-rose-200 text-rose-700'
+                        : 'bg-slate-50 border-slate-200 text-slate-700'
                     }`}
                   >
                     <option value="PENDING">{order.paymentMethod || 'COD'} · Unpaid</option>
+                    <option value="VERIFICATION_PENDING">
+                      {order.paymentMethod || 'UPI'} · Verification Pending
+                    </option>
                     <option value="PAID">{order.paymentMethod || 'COD'} · Paid</option>
+                    <option value="FAILED">{order.paymentMethod || 'UPI'} · Rejected</option>
+                    <option value="REFUNDED">{order.paymentMethod || 'UPI'} · Refunded</option>
                   </select>
 
                   <select
@@ -621,6 +796,119 @@ export default function OrderManager({
                 </div>
               </div>
 
+              {/* Payment Verification Box for UPI / Verified Orders */}
+              {(order.paymentMethod === 'UPI' ||
+                order.upiTransactionRef ||
+                order.paymentScreenshotUrl ||
+                order.paymentVerifiedBy) && (
+                <div
+                  className={`rounded-2xl border p-3.5 text-xs space-y-2.5 ${
+                    order.paymentStatus === 'VERIFICATION_PENDING'
+                      ? 'bg-amber-50/90 border-amber-300'
+                      : order.paymentStatus === 'PAID'
+                      ? 'bg-emerald-50/70 border-emerald-200'
+                      : 'bg-slate-50 border-slate-200'
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-extrabold text-slate-900">
+                        Payment: {order.paymentMethod || 'UPI'}
+                      </span>
+                      {order.upiTransactionRef ? (
+                        <span className="px-2 py-0.5 rounded bg-white border border-slate-300 font-mono font-bold text-[#1E5FA8]">
+                          UTR: {order.upiTransactionRef}
+                        </span>
+                      ) : (
+                        <span className="text-slate-500 italic">UTR not submitted yet</span>
+                      )}
+                      {order.paymentConfirmedAt && (
+                        <span className="text-slate-500">
+                          Submitted {formatDate(order.paymentConfirmedAt)}
+                        </span>
+                      )}
+                    </div>
+
+                    {order.paymentVerifiedBy && (
+                      <span className="text-[11px] font-bold text-slate-600">
+                        Verified by {order.paymentVerifiedBy}
+                        {order.paymentVerifiedAt
+                          ? ` (${formatDate(order.paymentVerifiedAt)})`
+                          : ''}
+                      </span>
+                    )}
+                  </div>
+
+                  {order.paymentScreenshotUrl && (
+                    <div className="flex items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPreviewScreenshotUrl(order.paymentScreenshotUrl || null)
+                        }
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-slate-300 font-bold text-[#1E5FA8] hover:bg-slate-50 cursor-pointer"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                        <span>View Customer Payment Screenshot</span>
+                      </button>
+                    </div>
+                  )}
+
+                  {order.paymentVerificationNotes && (
+                    <p className="text-slate-700 font-medium">
+                      Note: {order.paymentVerificationNotes}
+                    </p>
+                  )}
+
+                  {order.paymentStatus !== 'PAID' && (
+                    <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 pt-1">
+                      <input
+                        type="text"
+                        value={verifyNotesById[order.id] ?? ''}
+                        onChange={(e) =>
+                          setVerifyNotesById((prev) => ({
+                            ...prev,
+                            [order.id]: e.target.value,
+                          }))
+                        }
+                        placeholder="Verification note (optional, e.g. Bank SMS matched)"
+                        className="flex-1 px-3 py-1.5 rounded-xl bg-white border border-slate-300 text-xs"
+                      />
+                      <button
+                        type="button"
+                        disabled={updatingId === order.id}
+                        onClick={() =>
+                          handleUpdateOrder(order.id, {
+                            paymentStatus: 'PAID',
+                            paymentVerificationNotes: verifyNotesById[order.id] || '',
+                          })
+                        }
+                        className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#2E9E5B] hover:bg-[#237D47] text-white font-bold text-xs cursor-pointer disabled:opacity-50"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        <span>Verify &amp; Mark Paid</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={updatingId === order.id}
+                        onClick={() =>
+                          handleUpdateOrder(order.id, {
+                            paymentStatus: 'FAILED',
+                            paymentVerificationNotes:
+                              verifyNotesById[order.id] ||
+                              'Payment not received in shop account',
+                          })
+                        }
+                        className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs cursor-pointer disabled:opacity-50"
+                      >
+                        <XCircle className="w-3.5 h-3.5" />
+                        <span>Reject Payment</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+
               {/* Delivery Boy Assignment + 1-Tap Customer WhatsApp Update */}
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-slate-100">
                 <div className="flex items-center gap-2">
@@ -670,6 +958,37 @@ export default function OrderManager({
       </div>
 
       {/* Create Order Modal */}
+      {previewScreenshotUrl && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/75"
+          onClick={() => setPreviewScreenshotUrl(null)}
+        >
+          <div
+            className="bg-white rounded-3xl max-w-md w-full p-4 space-y-3"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <span className="text-sm font-extrabold text-slate-900">
+                Customer Payment Screenshot
+              </span>
+              <button
+                type="button"
+                onClick={() => setPreviewScreenshotUrl(null)}
+                className="p-1.5 text-slate-500 hover:text-slate-900 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={previewScreenshotUrl}
+              alt="Customer uploaded UPI payment proof"
+              className="w-full max-h-[70vh] object-contain rounded-2xl bg-slate-100"
+            />
+          </div>
+        </div>
+      )}
+
       {isCreateOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
           <div className="bg-white rounded-3xl max-w-lg w-full max-h-[90vh] overflow-y-auto p-6 space-y-4 shadow-2xl">

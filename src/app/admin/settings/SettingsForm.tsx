@@ -76,6 +76,14 @@ export default function SettingsForm({
   const [repeatFreeZoneCharge, setRepeatFreeZoneCharge] = useState(
     String(initialSettings.repeatFreeZoneCharge ?? 0)
   );
+  const [upiQrImageUrl, setUpiQrImageUrl] = useState(
+    initialSettings.upiQrImageUrl || '/images/shop-upi-qr.jpg'
+  );
+  const [upiId, setUpiId] = useState(initialSettings.upiId || '');
+  const [upiRecipientName, setUpiRecipientName] = useState(
+    initialSettings.upiRecipientName || initialSettings.shopName || 'Vani Milk Center'
+  );
+  const [uploadingQr, setUploadingQr] = useState(false);
 
   const [isSaving, setIsSaving] = useState(false);
   const [notification, setNotification] = useState<{
@@ -216,6 +224,9 @@ export default function SettingsForm({
           minDeliveryCharge: Number.isFinite(parseFloat(minDeliveryCharge)) ? parseFloat(minDeliveryCharge) : 10,
           maxDeliveryKm: Number.isFinite(parseFloat(maxDeliveryKm)) ? parseFloat(maxDeliveryKm) : 10,
           repeatFreeZoneCharge: Number.isFinite(parseFloat(repeatFreeZoneCharge)) ? parseFloat(repeatFreeZoneCharge) : 0,
+          upiQrImageUrl: upiQrImageUrl.trim() || '/images/shop-upi-qr.jpg',
+          upiId: upiId.trim(),
+          upiRecipientName: upiRecipientName.trim() || shopName || 'Vani Milk Center',
         }),
       });
       const data = await res.json();
@@ -476,6 +487,95 @@ export default function SettingsForm({
                 placeholder="https://g.page/r/..."
                 className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm"
               />
+            </div>
+          </div>
+        </div>
+
+        {/* Shop UPI QR Payment Settings */}
+        <div className="space-y-4 pt-6 border-t border-slate-100">
+          <h3 className="font-extrabold text-base text-[#1E5FA8]">
+            Shop UPI QR Code &amp; Payment Settings
+          </h3>
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-center">
+            <div className="sm:col-span-3 flex flex-col items-center gap-2">
+              <div className="w-32 h-32 rounded-xl overflow-hidden bg-black border border-slate-800 p-1 flex items-center justify-center">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={upiQrImageUrl || '/images/shop-upi-qr.jpg'}
+                  alt="Active Shop UPI QR Code"
+                  className="w-full h-full object-contain"
+                />
+              </div>
+              <span className="text-[11px] font-semibold text-slate-500 text-center">
+                Original Shop QR Preview
+              </span>
+            </div>
+
+            <div className="sm:col-span-9 grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  UPI Recipient Name
+                </label>
+                <input
+                  type="text"
+                  value={upiRecipientName}
+                  onChange={(e) => setUpiRecipientName(e.target.value)}
+                  placeholder="Vani Milk Center"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Verified UPI ID (Optional)
+                </label>
+                <input
+                  type="text"
+                  value={upiId}
+                  onChange={(e) => setUpiId(e.target.value)}
+                  placeholder="e.g. 7995597719@ybl"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm font-mono"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Shop UPI QR Image Path / URL
+                </label>
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="text"
+                    value={upiQrImageUrl}
+                    onChange={(e) => setUpiQrImageUrl(e.target.value)}
+                    className="flex-1 px-3.5 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-mono"
+                  />
+                  <label className="px-3.5 py-2 rounded-xl bg-[#EAF2FB] text-[#1E5FA8] text-xs font-bold cursor-pointer text-center shrink-0">
+                    {uploadingQr ? 'Uploading...' : 'Replace QR Image'}
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      className="sr-only"
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        setUploadingQr(true);
+                        try {
+                          const fd = new FormData();
+                          fd.append('file', file);
+                          const res = await fetch('/api/upload', { method: 'POST', body: fd });
+                          const d = await res.json();
+                          if (res.ok && d.url) {
+                            setUpiQrImageUrl(d.url);
+                            notify('QR image uploaded. Save Shop Settings to publish.');
+                          } else {
+                            notify(d.error || 'Upload failed', 'error');
+                          }
+                        } finally {
+                          setUploadingQr(false);
+                        }
+                      }}
+                    />
+                  </label>
+                </div>
+              </div>
             </div>
           </div>
         </div>

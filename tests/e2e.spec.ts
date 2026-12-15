@@ -239,4 +239,108 @@ test.describe('Vani Milk Center — Storefront, Security, PWA & Scenarios A–K'
     await page.goto('/qr');
     await expect(page.locator('svg').first()).toBeVisible();
   });
+
+  test('Checkout Payment: COD & Shop UPI QR display exact QR image, dynamic total, UTR confirmation & security checks', async ({ page, request }) => {
+    await page.route('**/api/delivery/estimate', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          status: 'ok',
+          distanceKm: 0.5,
+          estimatedMinutes: 3,
+          deliveryCharge: 0,
+          isFirstOrder: true,
+          isFreeDelivery: true,
+          outOfRange: false,
+          reasonKey: 'cart.freeFirstOrder',
+        }),
+      });
+    });
+
+    await page.route('**/api/orders', async (route) => {
+      if (route.request().method() === 'POST') {
+        const body = route.request().postDataJSON() as { paymentMethod?: string };
+        const method = body.paymentMethod === 'UPI' ? 'UPI' : 'COD';
+        await route.fulfill({
+          status: 201,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            orderCode: 'VMC-8899',
+            whatsAppLink: 'https://wa.me/917995597719',
+            whatsAppMessage: 'Order VMC-8899',
+            subtotal: 70,
+            distanceKm: 0.5,
+            estimatedMinutes: 3,
+            deliveryCharge: 0,
+            grandTotal: 70,
+            isFirstOrder: true,
+            paymentMethod: method,
+            paymentStatus: 'PENDING',
+            upiQrImageUrl: '/images/shop-upi-qr.jpg',
+            upiId: '',
+            upiRecipientName: 'Vani Milk Center',
+          }),
+        });
+        return;
+      }
+      await route.continue();
+    });
+
+    await page.route('**/api/orders/confirm-payment', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          success: true,
+          order: {
+            orderCode: 'VMC-8899',
+            paymentStatus: 'VERIFICATION_PENDING',
+            upiTransactionRef: 'UTR435128904512',
+          },
+        }),
+      });
+    });
+
+    await page.goto('/products');
+    await page.getByRole('button', { name: 'EN', exact: true }).click();
+    await page.locator('button', { hasText: /Add to Cart/i }).first().click();
+    await page.goto('/cart');
+
+    // Option A: COD selected by default -> UPI QR must be hidden
+    await expect(page.getByText('Cash on Delivery (COD)')).toBeVisible();
+    await expect(page.getByText('Scan & Pay via UPI')).toHaveCount(0);
+
+    // Switch to Option B: UPI QR -> exact uploaded QR image & dynamic total shown
+    await page.getByRole('button', { name: /UPI QR Code Payment/i }).click();
+    await expect(page.getByText('Scan & Pay via UPI')).toBeVisible();
+    const qrImg = page.locator('img[src="/images/shop-upi-qr.jpg"]');
+    await expect(qrImg).toBeVisible();
+    const naturalWidth = await qrImg.evaluate((img: HTMLImageElement) => img.naturalWidth);
+    expect(naturalWidth).toBeGreaterThan(100);
+    await expect(page.getByText(/TOTAL AMOUNT TO PAY/i)).toBeVisible();
+
+    // Fill details and complete UPI checkout -> confirmation form appears
+    await page.fill('#cart-name', 'Test Customer');
+    await page.fill('#cart-phone', '9876543210');
+    await page.fill('#cart-address', 'Gopuvanipalem Main Road');
+    await page.getByRole('button', { name: /I Have Completed Payment/i }).click();
+
+    await expect(page.getByText(/VMC-8899/).first()).toBeVisible();
+    await page.fill('#upi-utr-VMC-8899', 'UTR435128904512');
+    await page.getByLabel(/I confirm that I have completed the UPI payment/i).check();
+    await page.getByRole('button', { name: /Submit Payment Confirmation/i }).click();
+    await expect(page.getByText(/Verification Pending/i).first()).toBeVisible();
+
+    // Unauthenticated admin verification & invalid confirmation must be blocked
+    const unauthVerify = await request.put('/api/orders/some-id', {
+      data: { paymentStatus: 'PAID' },
+    });
+    expect(unauthVerify.status()).toBe(401);
+
+    const badConfirm = await request.post('/api/orders/confirm-payment', {
+      data: { orderCode: 'VMC-8899', upiTransactionRef: '12', confirmed: true },
+    });
+    expect(badConfirm.status()).toBe(400);
+  });
 });

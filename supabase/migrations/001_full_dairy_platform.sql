@@ -161,6 +161,13 @@ CREATE TABLE IF NOT EXISTS public.orders (
   total_amount NUMERIC(10, 2) NOT NULL,
   payment_method TEXT NOT NULL DEFAULT 'COD',
   payment_status TEXT NOT NULL DEFAULT 'PENDING',
+  upi_transaction_ref TEXT,
+  payment_screenshot_url TEXT,
+  payment_confirmed_at TIMESTAMPTZ,
+  payment_verified_by TEXT,
+  payment_verified_at TIMESTAMPTZ,
+  payment_verification_notes TEXT,
+  idempotency_key TEXT UNIQUE,
   customer_lat DOUBLE PRECISION,
   customer_lng DOUBLE PRECISION,
   shop_lat DOUBLE PRECISION,
@@ -330,6 +337,9 @@ CREATE TABLE IF NOT EXISTS public.shop_settings (
   max_delivery_km DOUBLE PRECISION NOT NULL DEFAULT 10,
   repeat_free_zone_charge NUMERIC(10, 2) NOT NULL DEFAULT 0,
   allow_guest_checkout BOOLEAN NOT NULL DEFAULT TRUE,
+  upi_qr_image_url TEXT NOT NULL DEFAULT '/images/shop-upi-qr.jpg',
+  upi_id TEXT,
+  upi_recipient_name TEXT NOT NULL DEFAULT 'Vani Milk Center',
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 

@@ -206,7 +206,14 @@ model Order {
   isFirstOrder             Boolean              @default(true) @map("is_first_order")
   totalAmount              Float                @map("total_amount")
   paymentMethod            String               @default("COD") @map("payment_method") // COD, UPI
-  paymentStatus            String               @default("PENDING") @map("payment_status") // PENDING, PAID, FAILED
+  paymentStatus            String               @default("PENDING") @map("payment_status") // PENDING, VERIFICATION_PENDING, PAID, FAILED, REFUNDED
+  upiTransactionRef        String?              @map("upi_transaction_ref")
+  paymentScreenshotUrl     String?              @map("payment_screenshot_url")
+  paymentConfirmedAt       DateTime?            @map("payment_confirmed_at")
+  paymentVerifiedBy        String?              @map("payment_verified_by")
+  paymentVerifiedAt        DateTime?            @map("payment_verified_at")
+  paymentVerificationNotes String?              @map("payment_verification_notes")
+  idempotencyKey           String?              @unique @map("idempotency_key")
   customerLat              Float?               @map("customer_lat")
   customerLng              Float?               @map("customer_lng")
   shopLat                  Float?               @map("shop_lat")
@@ -356,15 +363,20 @@ model SubscriptionDelivery {
 
 // 18. payments
 model Payment {
-  id          String   @id @default(cuid())
-  orderId     String   @map("order_id")
-  order       Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  method      String   @default("COD") // COD, UPI, ONLINE
-  amountInr   Float    @map("amount_inr")
-  status      String   @default("PENDING") // PENDING, VERIFIED, FAILED
-  providerRef String?  @map("provider_ref")
-  verifiedAt  DateTime? @map("verified_at")
-  createdAt   DateTime @default(now()) @map("created_at")
+  id                String    @id @default(cuid())
+  orderId           String    @map("order_id")
+  order             Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  method            String    @default("COD") // COD, UPI, ONLINE
+  amountInr         Float     @map("amount_inr")
+  status            String    @default("PENDING") // PENDING, VERIFICATION_PENDING, PAID, FAILED, REFUNDED
+  providerRef       String?   @map("provider_ref")
+  upiTransactionRef String?   @map("upi_transaction_ref")
+  screenshotUrl     String?   @map("screenshot_url")
+  confirmedAt       DateTime? @map("confirmed_at")
+  verifiedBy        String?   @map("verified_by")
+  verificationNotes String?   @map("verification_notes")
+  verifiedAt        DateTime? @map("verified_at")
+  createdAt         DateTime  @default(now()) @map("created_at")
 
   @@index([orderId])
   @@map("payments")
@@ -412,6 +424,9 @@ model ShopSettings {
   maxDeliveryKm        Float    @default(10) @map("max_delivery_km")
   repeatFreeZoneCharge Float    @default(0) @map("repeat_free_zone_charge")
   allowGuestCheckout   Boolean  @default(true) @map("allow_guest_checkout")
+  upiQrImageUrl        String   @default("/images/shop-upi-qr.jpg") @map("upi_qr_image_url")
+  upiId                String?  @map("upi_id")
+  upiRecipientName     String   @default("Vani Milk Center") @map("upi_recipient_name")
   updatedAt            DateTime @updatedAt @map("updated_at")
 
   @@map("shop_settings")

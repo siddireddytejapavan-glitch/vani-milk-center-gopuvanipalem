@@ -43,6 +43,8 @@ export async function PUT(
         deliveryCharge: true,
         totalAmount: true,
         status: true,
+        paymentMethod: true,
+        paymentStatus: true,
         deliveryBoyId: true,
       },
     });
@@ -62,6 +64,7 @@ export async function PUT(
       deliveryBoyId,
       overrideDeliveryCharge,
       paymentStatus,
+      paymentVerificationNotes,
       failureReason,
     } = body;
 
@@ -89,8 +92,21 @@ export async function PUT(
     if (typeof failureReason === 'string') {
       updateData.failureReason = failureReason.trim() || null;
     }
-    if (paymentStatus === 'PENDING' || paymentStatus === 'PAID' || paymentStatus === 'FAILED') {
+    if (
+      paymentStatus === 'PENDING' ||
+      paymentStatus === 'VERIFICATION_PENDING' ||
+      paymentStatus === 'PAID' ||
+      paymentStatus === 'FAILED' ||
+      paymentStatus === 'REFUNDED'
+    ) {
       updateData.paymentStatus = paymentStatus;
+      if (paymentStatus === 'PAID' || paymentStatus === 'FAILED' || paymentStatus === 'REFUNDED') {
+        updateData.paymentVerifiedBy = admin.name || admin.email;
+        updateData.paymentVerifiedAt = now;
+      }
+    }
+    if (typeof paymentVerificationNotes === 'string') {
+      updateData.paymentVerificationNotes = paymentVerificationNotes.trim() || null;
     }
     if (typeof customerName === 'string' && customerName.trim()) {
       updateData.customerName = customerName.trim();
@@ -175,13 +191,80 @@ export async function PUT(
       });
     }
 
+    if (paymentStatus && paymentStatus !== existing.paymentStatus) {
+      const paymentUpdate: Record<string, unknown> = {
+        status: paymentStatus,
+        amountInr: updated.totalAmount,
+      };
+      if (paymentStatus === 'PAID' || paymentStatus === 'FAILED' || paymentStatus === 'REFUNDED') {
+        paymentUpdate.verifiedBy = admin.name || admin.email;
+        paymentUpdate.verifiedAt = now;
+      }
+      if (typeof paymentVerificationNotes === 'string') {
+        paymentUpdate.verificationNotes = paymentVerificationNotes.trim() || null;
+      }
+
+      const existingPay = await prisma.payment.findFirst({
+        where: { orderId: updated.id },
+        orderBy: { createdAt: 'desc' },
+      });
+      if (existingPay) {
+        await prisma.payment.update({
+          where: { id: existingPay.id },
+          data: paymentUpdate,
+        });
+      } else {
+        await prisma.payment.create({
+          data: {
+            orderId: updated.id,
+            method: updated.paymentMethod,
+            amountInr: updated.totalAmount,
+            status: paymentStatus,
+            verifiedBy: (paymentUpdate.verifiedBy as string) || null,
+            verifiedAt: (paymentUpdate.verifiedAt as Date) || null,
+            verificationNotes: (paymentUpdate.verificationNotes as string) || null,
+          },
+        });
+      }
+
+      if (paymentStatus === 'PAID') {
+        await createNotification({
+          targetRole: 'CUSTOMER',
+          orderCode: updated.orderCode,
+          title: `Payment Verified: ${updated.orderCode}`,
+          body: `Your payment of ₹${updated.totalAmount} has been verified and confirmed.`,
+        });
+      } else if (paymentStatus === 'FAILED') {
+        await createNotification({
+          targetRole: 'CUSTOMER',
+          orderCode: updated.orderCode,
+          title: `Payment Verification Issue: ${updated.orderCode}`,
+          body:
+            typeof paymentVerificationNotes === 'string' && paymentVerificationNotes.trim()
+              ? `Payment could not be verified: ${paymentVerificationNotes.trim()}`
+              : 'Your payment reference could not be verified. Please contact the shop.',
+        });
+      }
+    }
+
     await recordAuditLog({
       actorRole: 'ADMIN',
       actorId: admin.userId,
-      action: 'UPDATE_ORDER',
+      action:
+        paymentStatus === 'PAID'
+          ? 'VERIFY_PAYMENT'
+          : paymentStatus === 'FAILED'
+          ? 'REJECT_PAYMENT'
+          : 'UPDATE_ORDER',
       entityType: 'Order',
       entityId: updated.id,
-      details: `Order ${updated.orderCode} updated (${JSON.stringify({ status, deliveryBoyId, overrideDeliveryCharge })})`,
+      details: `Order ${updated.orderCode} updated (${JSON.stringify({
+        status,
+        paymentStatus,
+        paymentVerificationNotes,
+        deliveryBoyId,
+        overrideDeliveryCharge,
+      })})`,
     });
 
     revalidatePath('/admin/orders');

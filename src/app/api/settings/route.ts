@@ -51,6 +51,9 @@ export async function PUT(request: Request) {
       minDeliveryCharge,
       maxDeliveryKm,
       repeatFreeZoneCharge,
+      upiQrImageUrl,
+      upiId,
+      upiRecipientName,
     } = body;
 
     if (!shopName || !phone || !whatsappNumber) {
@@ -103,6 +106,15 @@ export async function PUT(request: Request) {
       repeatFreeZoneCharge:
         numOrUndefined(repeatFreeZoneCharge) ??
         DEFAULT_SHOP_SETTINGS.repeatFreeZoneCharge,
+      upiQrImageUrl:
+        typeof upiQrImageUrl === 'string' && upiQrImageUrl.trim()
+          ? upiQrImageUrl.trim()
+          : DEFAULT_SHOP_SETTINGS.upiQrImageUrl || '/images/shop-upi-qr.jpg',
+      upiId: typeof upiId === 'string' ? upiId.trim() : DEFAULT_SHOP_SETTINGS.upiId || '',
+      upiRecipientName:
+        typeof upiRecipientName === 'string' && upiRecipientName.trim()
+          ? upiRecipientName.trim()
+          : DEFAULT_SHOP_SETTINGS.upiRecipientName || 'Vani Milk Center',
     };
 
     const updated = await prisma.shopSettings.upsert({

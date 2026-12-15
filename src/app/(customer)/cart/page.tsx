@@ -17,11 +17,14 @@ import {
   Truck,
   Phone,
   MapPin,
+  Banknote,
+  QrCode,
 } from 'lucide-react';
 import Navbar from '@/components/customer/Navbar';
 import Footer from '@/components/customer/Footer';
 import FloatingWhatsApp from '@/components/customer/FloatingWhatsApp';
 import MobileBottomBar from '@/components/customer/MobileBottomBar';
+import UpiPaymentBox from '@/components/customer/UpiPaymentBox';
 import { useCart } from '@/context/CartContext';
 import { useShopSettings } from '@/context/ShopSettingsContext';
 import { useLanguage } from '@/context/LanguageContext';
@@ -64,6 +67,9 @@ export default function CartCheckoutPage() {
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
+  const [idempotencyKey, setIdempotencyKey] = useState<string>(() =>
+    `ord_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`
+  );
   const [completedOrder, setCompletedOrder] = useState<{
     orderCode: string;
     whatsAppLink: string;
@@ -74,6 +80,22 @@ export default function CartCheckoutPage() {
     deliveryCharge: number | null;
     grandTotal: number;
     isFirstOrder: boolean;
+    paymentMethod: 'COD' | 'UPI';
+    paymentStatus: string;
+    upiQrImageUrl: string;
+    upiId: string;
+    upiRecipientName: string;
+    upiTransactionRef?: string | null;
+    customerName: string;
+    customerPhone: string;
+    address: string;
+    items: Array<{
+      productName: string;
+      packSize: string;
+      quantity: number;
+      unitPrice: number;
+      totalPrice: number;
+    }>;
   } | null>(null);
 
   const runEstimate = useCallback(
@@ -180,6 +202,7 @@ export default function CartCheckoutPage() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          idempotencyKey,
           customerName: customerName.trim(),
           customerPhone: cleanPhone,
           address: address.trim(),
@@ -202,6 +225,14 @@ export default function CartCheckoutPage() {
         throw new Error(data.error || 'Failed to place order.');
       }
 
+      const confirmedItemsSnapshot = items.map((i) => ({
+        productName: i.productName,
+        packSize: i.packSize,
+        quantity: i.quantity,
+        unitPrice: i.unitPrice,
+        totalPrice: i.unitPrice * i.quantity,
+      }));
+
       setCompletedOrder({
         orderCode: data.orderCode,
         whatsAppLink: data.whatsAppLink,
@@ -212,10 +243,25 @@ export default function CartCheckoutPage() {
         deliveryCharge: data.deliveryCharge,
         grandTotal: data.grandTotal,
         isFirstOrder: data.isFirstOrder,
+        paymentMethod: data.paymentMethod === 'UPI' ? 'UPI' : paymentMethod,
+        paymentStatus: data.paymentStatus || 'PENDING',
+        upiQrImageUrl:
+          data.upiQrImageUrl || settings.upiQrImageUrl || '/images/shop-upi-qr.jpg',
+        upiId: data.upiId ?? settings.upiId ?? '',
+        upiRecipientName:
+          data.upiRecipientName || settings.upiRecipientName || settings.shopName,
+        customerName: customerName.trim(),
+        customerPhone: cleanPhone,
+        address: address.trim(),
+        items:
+          Array.isArray(data.order?.items) && data.order.items.length > 0
+            ? data.order.items
+            : confirmedItemsSnapshot,
       });
 
       clearCart();
-      if (data.whatsAppLink) {
+      setIdempotencyKey(`ord_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`);
+      if (paymentMethod === 'COD' && data.whatsAppLink) {
         window.open(data.whatsAppLink, '_blank', 'noopener,noreferrer');
       }
     } catch (err: unknown) {
@@ -264,51 +310,132 @@ export default function CartCheckoutPage() {
           </div>
 
           {completedOrder ? (
-            <div className="bg-[#FFF8E7] rounded-3xl border border-amber-200 p-6 sm:p-10 max-w-2xl mx-auto space-y-6 text-center">
+            <div className="bg-[#FFF8E7] rounded-3xl border border-amber-200 p-6 sm:p-8 max-w-2xl mx-auto space-y-5 text-center">
               <div className="w-16 h-16 rounded-full bg-[#E9F7EF] text-[#2E9E5B] flex items-center justify-center mx-auto">
                 <CheckCircle2 className="w-10 h-10" aria-hidden="true" />
               </div>
 
-              <div className="space-y-1">
+              <div className="space-y-1.5">
                 <h2 className="text-xl sm:text-2xl font-extrabold text-[#1F2933]">
-                  {t('cart.orderReadyTitle')}
+                  {completedOrder.paymentMethod === 'COD'
+                    ? t('cart.orderReadyTitle')
+                    : t('cart.scanPayTitle')}
                 </h2>
                 <p className="text-sm font-bold text-[#1E5FA8]">
                   {t('cart.orderRef')}: {completedOrder.orderCode}
                 </p>
+                <p className="text-xs sm:text-sm text-[#1F2933]/80 max-w-lg mx-auto">
+                  {completedOrder.paymentMethod === 'COD'
+                    ? t('cart.codConfirmedDesc')
+                    : completedOrder.paymentStatus === 'VERIFICATION_PENDING'
+                    ? t('cart.verificationPendingMsg')
+                    : t('cart.upiConfirmedDesc')}
+                </p>
               </div>
 
-              <div className="bg-white rounded-2xl border border-amber-200 p-4 text-left text-sm space-y-2">
-                <div className="flex justify-between">
-                  <span className="text-[#1F2933]/75">{t('cart.subtotal')}</span>
-                  <span className="font-bold">{formatINR(completedOrder.subtotal)}</span>
-                </div>
-                {completedOrder.distanceKm !== null && (
-                  <div className="flex justify-between">
-                    <span className="text-[#1F2933]/75">{t('track.distance')}</span>
-                    <span className="font-bold">
-                      {completedOrder.distanceKm.toFixed(1)} km {t('cart.distanceFromShop')}
-                      {completedOrder.estimatedMinutes ? ` (~${completedOrder.estimatedMinutes} min)` : ''}
-                    </span>
-                  </div>
-                )}
-                <div className="flex justify-between">
-                  <span className="text-[#1F2933]/75">{t('cart.deliveryCharge')}</span>
-                  <span className="font-bold text-[#2E9E5B]">
-                    {completedOrder.deliveryCharge === null
-                      ? t('cart.deliveryTbd')
-                      : completedOrder.deliveryCharge === 0
-                      ? completedOrder.isFirstOrder
-                        ? t('cart.freeFirstOrder')
-                        : t('common.free')
-                      : formatINR(completedOrder.deliveryCharge)}
+              {/* Order Summary Card */}
+              <div className="bg-white rounded-2xl border border-amber-200 p-4 text-left text-sm space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100 text-xs">
+                  <span>
+                    <strong>Payment:</strong>{' '}
+                    {completedOrder.paymentMethod === 'COD'
+                      ? 'Cash on Delivery (COD)'
+                      : 'UPI QR Code Payment'}
+                  </span>
+                  <span
+                    className={`px-2.5 py-0.5 rounded-full font-bold border ${
+                      completedOrder.paymentStatus === 'PAID'
+                        ? 'bg-[#E9F7EF] text-[#218048] border-[#2E9E5B]/30'
+                        : completedOrder.paymentStatus === 'VERIFICATION_PENDING'
+                        ? 'bg-amber-50 text-amber-800 border-amber-300'
+                        : 'bg-slate-100 text-slate-700 border-slate-200'
+                    }`}
+                  >
+                    {completedOrder.paymentStatus === 'VERIFICATION_PENDING'
+                      ? 'Verification Pending'
+                      : completedOrder.paymentStatus}
                   </span>
                 </div>
-                <div className="flex justify-between pt-2 border-t border-slate-100 font-extrabold text-base text-[#1E5FA8]">
-                  <span>{t('cart.total')}</span>
-                  <span>{formatINR(completedOrder.grandTotal)}</span>
+
+                <div className="text-xs text-[#1F2933]/80">
+                  <strong>Delivery Address:</strong> {completedOrder.customerName} ({completedOrder.customerPhone}) — {completedOrder.address}
+                </div>
+
+                {completedOrder.items.length > 0 && (
+                  <div className="border-t border-slate-100 pt-2 space-y-1 text-xs">
+                    {completedOrder.items.map((it, idx) => (
+                      <div key={idx} className="flex justify-between gap-2">
+                        <span className="text-[#1F2933]">
+                          {it.productName} ({it.packSize}) × {it.quantity}
+                        </span>
+                        <span className="font-bold text-[#1F2933]">
+                          {formatINR(it.totalPrice)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <div className="border-t border-slate-100 pt-2 space-y-1.5">
+                  <div className="flex justify-between">
+                    <span className="text-[#1F2933]/75">{t('cart.subtotal')}</span>
+                    <span className="font-bold">{formatINR(completedOrder.subtotal)}</span>
+                  </div>
+                  {completedOrder.distanceKm !== null && (
+                    <div className="flex justify-between">
+                      <span className="text-[#1F2933]/75">{t('track.distance')}</span>
+                      <span className="font-bold">
+                        {completedOrder.distanceKm.toFixed(1)} km {t('cart.distanceFromShop')}
+                        {completedOrder.estimatedMinutes ? ` (~${completedOrder.estimatedMinutes} min)` : ''}
+                      </span>
+                    </div>
+                  )}
+                  <div className="flex justify-between">
+                    <span className="text-[#1F2933]/75">{t('cart.deliveryCharge')}</span>
+                    <span className="font-bold text-[#2E9E5B]">
+                      {completedOrder.deliveryCharge === null
+                        ? t('cart.deliveryTbd')
+                        : completedOrder.deliveryCharge === 0
+                        ? completedOrder.isFirstOrder
+                          ? t('cart.freeFirstOrder')
+                          : t('common.free')
+                        : formatINR(completedOrder.deliveryCharge)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between pt-2 border-t border-slate-100 font-extrabold text-base text-[#1E5FA8]">
+                    <span>{t('cart.total')}</span>
+                    <span>{formatINR(completedOrder.grandTotal)}</span>
+                  </div>
                 </div>
               </div>
+
+              {/* UPI QR + UTR Payment Confirmation Form */}
+              {completedOrder.paymentMethod === 'UPI' && (
+                <UpiPaymentBox
+                  qrImageUrl={completedOrder.upiQrImageUrl}
+                  recipientName={completedOrder.upiRecipientName}
+                  upiId={completedOrder.upiId}
+                  amount={completedOrder.grandTotal}
+                  orderCode={completedOrder.orderCode}
+                  customerPhone={completedOrder.customerPhone}
+                  paymentStatus={completedOrder.paymentStatus}
+                  existingUtr={completedOrder.upiTransactionRef}
+                  headingText={t('cart.scanPayTitle')}
+                  totalLabelText={t('cart.totalToPay')}
+                  submitLabelText={t('cart.upiSubmitConfirmationBtn')}
+                  onConfirmed={(updated) => {
+                    setCompletedOrder((prev) =>
+                      prev
+                        ? {
+                            ...prev,
+                            paymentStatus: updated.paymentStatus,
+                            upiTransactionRef: updated.upiTransactionRef,
+                          }
+                        : null
+                    );
+                  }}
+                />
+              )}
 
               <div className="space-y-3">
                 <a
@@ -601,44 +728,102 @@ export default function CartCheckoutPage() {
                     />
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label htmlFor="cart-preferred-time" className="block text-xs font-bold text-[#1F2933]/80 mb-1.5">
-                        {t('cart.preferredTime')}
-                      </label>
-                      <select
-                        id="cart-preferred-time"
-                        value={preferredTime}
-                        onChange={(e) => setPreferredTime(e.target.value)}
-                        className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-semibold text-[#1F2933]"
+                  <div>
+                    <label htmlFor="cart-preferred-time" className="block text-xs font-bold text-[#1F2933]/80 mb-1.5">
+                      {t('cart.preferredTime')}
+                    </label>
+                    <select
+                      id="cart-preferred-time"
+                      value={preferredTime}
+                      onChange={(e) => setPreferredTime(e.target.value)}
+                      className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-semibold text-[#1F2933]"
+                    >
+                      <option value="Morning (6 AM - 8 AM)">Morning (6 AM - 8 AM)</option>
+                      <option value="Afternoon (12 PM - 2 PM)">Afternoon (12 PM - 2 PM)</option>
+                      <option value="Evening (5 PM - 7 PM)">Evening (5 PM - 7 PM)</option>
+                      <option value="Immediate / ASAP">Immediate / ASAP</option>
+                    </select>
+                  </div>
+
+                  {/* Payment Method Selection Cards */}
+                  <div className="space-y-3">
+                    <span className="block text-xs font-bold text-[#1F2933]/80">
+                      {t('cart.paymentMethod')}
+                    </span>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <button
+                        type="button"
+                        onClick={() => setPaymentMethod('COD')}
+                        aria-pressed={paymentMethod === 'COD'}
+                        className={`min-h-[68px] p-3.5 rounded-2xl border-2 text-left flex items-start gap-3 cursor-pointer transition-all ${
+                          paymentMethod === 'COD'
+                            ? 'bg-[#E9F7EF] border-[#2E9E5B] text-[#1F2933] shadow-xs'
+                            : 'bg-slate-50 border-slate-200 text-[#1F2933]/80 hover:border-slate-300'
+                        }`}
                       >
-                        <option value="Morning (6 AM - 8 AM)">Morning (6 AM - 8 AM)</option>
-                        <option value="Afternoon (12 PM - 2 PM)">Afternoon (12 PM - 2 PM)</option>
-                        <option value="Evening (5 PM - 7 PM)">Evening (5 PM - 7 PM)</option>
-                        <option value="Immediate / ASAP">Immediate / ASAP</option>
-                      </select>
+                        <div
+                          className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                            paymentMethod === 'COD'
+                              ? 'bg-[#2E9E5B] text-white'
+                              : 'bg-white border border-slate-200 text-slate-500'
+                          }`}
+                        >
+                          <Banknote className="w-5 h-5" aria-hidden="true" />
+                        </div>
+                        <div className="min-w-0">
+                          <span className="block text-xs font-extrabold text-[#1F2933]">
+                            {t('cart.cod')}
+                          </span>
+                          <span className="block text-[11px] text-[#1F2933]/75 mt-0.5">
+                            {t('cart.codDesc')}
+                          </span>
+                        </div>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setPaymentMethod('UPI')}
+                        aria-pressed={paymentMethod === 'UPI'}
+                        className={`min-h-[68px] p-3.5 rounded-2xl border-2 text-left flex items-start gap-3 cursor-pointer transition-all ${
+                          paymentMethod === 'UPI'
+                            ? 'bg-[#EAF2FB] border-[#1E5FA8] text-[#1F2933] shadow-xs'
+                            : 'bg-slate-50 border-slate-200 text-[#1F2933]/80 hover:border-slate-300'
+                        }`}
+                      >
+                        <div
+                          className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                            paymentMethod === 'UPI'
+                              ? 'bg-[#1E5FA8] text-white'
+                              : 'bg-white border border-slate-200 text-slate-500'
+                          }`}
+                        >
+                          <QrCode className="w-5 h-5" aria-hidden="true" />
+                        </div>
+                        <div className="min-w-0">
+                          <span className="block text-xs font-extrabold text-[#1F2933]">
+                            {t('cart.upi')}
+                          </span>
+                          <span className="block text-[11px] text-[#1F2933]/75 mt-0.5">
+                            {t('cart.upiDesc')}
+                          </span>
+                        </div>
+                      </button>
                     </div>
-                    <div>
-                      <span className="block text-xs font-bold text-[#1F2933]/80 mb-1.5">
-                        {t('cart.paymentMethod')}
-                      </span>
-                      <div className="grid grid-cols-2 gap-2">
-                        {(['COD', 'UPI'] as const).map((method) => (
-                          <button
-                            key={method}
-                            type="button"
-                            onClick={() => setPaymentMethod(method)}
-                            className={`min-h-[44px] px-2.5 py-2 rounded-xl text-xs font-bold border cursor-pointer transition-colors ${
-                              paymentMethod === method
-                                ? 'bg-[#EAF2FB] border-[#1E5FA8] text-[#1E5FA8]'
-                                : 'bg-slate-50 border-slate-200 text-[#1F2933]/80'
-                            }`}
-                          >
-                            {method === 'COD' ? t('cart.cod') : t('cart.upi')}
-                          </button>
-                        ))}
+
+                    {paymentMethod === 'COD' ? (
+                      <div className="rounded-xl bg-[#E9F7EF]/60 border border-[#2E9E5B]/25 px-3.5 py-2.5 text-xs text-[#165c33] font-semibold">
+                        {t('cart.codDesc')} — Pay {formatINR(previewTotal)} in cash or UPI at your doorstep.
                       </div>
-                    </div>
+                    ) : (
+                      <UpiPaymentBox
+                        qrImageUrl={settings.upiQrImageUrl || '/images/shop-upi-qr.jpg'}
+                        recipientName={settings.upiRecipientName || settings.shopName}
+                        upiId={settings.upiId || ''}
+                        amount={previewTotal}
+                        headingText={t('cart.scanPayTitle')}
+                        totalLabelText={t('cart.totalToPay')}
+                      />
+                    )}
                   </div>
 
                   <div>
@@ -658,14 +843,24 @@ export default function CartCheckoutPage() {
                   <button
                     type="submit"
                     disabled={isSubmitting || items.length === 0}
-                    className="w-full min-h-[52px] flex items-center justify-center gap-2.5 px-6 py-3.5 rounded-2xl bg-[#2E9E5B] hover:bg-[#237D47] text-white font-bold text-base shadow transition-colors cursor-pointer disabled:opacity-50"
+                    className={`w-full min-h-[52px] flex items-center justify-center gap-2.5 px-6 py-3.5 rounded-2xl text-white font-bold text-base shadow transition-colors cursor-pointer disabled:opacity-50 ${
+                      paymentMethod === 'UPI'
+                        ? 'bg-[#1E5FA8] hover:bg-[#164A85]'
+                        : 'bg-[#2E9E5B] hover:bg-[#237D47]'
+                    }`}
                   >
                     {isSubmitting ? (
                       <Loader2 className="w-5 h-5 animate-spin" aria-hidden="true" />
+                    ) : paymentMethod === 'UPI' ? (
+                      <CheckCircle2 className="w-5 h-5" aria-hidden="true" />
                     ) : (
                       <MessageCircle className="w-5 h-5 fill-white" aria-hidden="true" />
                     )}
-                    <span>{t('cart.sendWhatsapp')}</span>
+                    <span>
+                      {paymentMethod === 'UPI'
+                        ? t('cart.upiCompletedBtn')
+                        : t('cart.placeCodOrderBtn')}
+                    </span>
                   </button>
                 </form>
               </div>

@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { prisma, isDatabaseConfigured } from '@/lib/db';
+import { getShopSettings } from '@/lib/catalog';
 import { checkRateLimit, getClientIp } from '@/lib/rateLimit';
 
 export const dynamic = 'force-dynamic';
@@ -51,6 +52,9 @@ export async function GET(
         totalAmount: true,
         paymentMethod: true,
         paymentStatus: true,
+        upiTransactionRef: true,
+        paymentConfirmedAt: true,
+        paymentVerificationNotes: true,
         shopLat: true,
         shopLng: true,
         customerLat: true,
@@ -85,6 +89,8 @@ export async function GET(
       order.status === 'Picked up' ||
       order.status === 'Out for delivery';
 
+    const shopSettings = await getShopSettings();
+
     const notifications = await prisma.notification.findMany({
       where: { targetRole: 'CUSTOMER', orderCode: order.orderCode },
       select: { id: true, title: true, body: true, createdAt: true },
@@ -109,6 +115,12 @@ export async function GET(
         totalAmount: order.totalAmount,
         paymentMethod: order.paymentMethod,
         paymentStatus: order.paymentStatus,
+        upiTransactionRef: order.upiTransactionRef,
+        paymentConfirmedAt: order.paymentConfirmedAt,
+        paymentVerificationNotes: order.paymentVerificationNotes,
+        upiQrImageUrl: shopSettings.upiQrImageUrl || '/images/shop-upi-qr.jpg',
+        upiId: shopSettings.upiId || '',
+        upiRecipientName: shopSettings.upiRecipientName || shopSettings.shopName,
         shopLat: order.shopLat,
         shopLng: order.shopLng,
         customerLat: order.customerLat,
