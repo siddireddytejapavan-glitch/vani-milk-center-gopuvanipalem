@@ -1,40 +1,42 @@
+import { randomInt } from 'crypto';
 import { prisma, isDatabaseConfigured } from './db';
 
 const TOKEN_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
 
-/** Generate an easy-to-read-aloud 7-char token such as "VM-7K2X" */
+/** Generate an easy-to-read-aloud 7-char token such as "VM-7K2X" using CSPRNG */
 export function generateDeliveryBoyToken(): string {
   let code = '';
   for (let i = 0; i < 4; i++) {
-    const idx = Math.floor(Math.random() * TOKEN_ALPHABET.length);
-    code += TOKEN_ALPHABET[idx];
+    code += TOKEN_ALPHABET[randomInt(0, TOKEN_ALPHABET.length)];
   }
   return `VM-${code}`;
 }
 
 /** Generate a short human-readable order code such as "VMC-1024" */
-export async function generateUniqueOrderCode(): Promise<string> {
+export async function generateUniqueOrderCode(retryAttempt = 0): Promise<string> {
   if (!isDatabaseConfigured()) {
-    const rand = Math.floor(1000 + Math.random() * 9000);
-    return `VMC-${rand}`;
+    return `VMC-${randomInt(1000, 9999)}`;
   }
 
   try {
     const count = await prisma.order.count();
-    let candidateNum = 1001 + count;
+    const baseNum = 1001 + count + retryAttempt;
 
-    for (let attempt = 0; attempt < 15; attempt++) {
-      const code = `VMC-${candidateNum + attempt}`;
-      const exists = await prisma.order.findUnique({
-        where: { orderCode: code },
-        select: { id: true },
-      });
-      if (!exists) return code;
+    if (retryAttempt === 0) {
+      for (let offset = 0; offset < 5; offset++) {
+        const code = `VMC-${baseNum + offset}`;
+        const exists = await prisma.order.findUnique({
+          where: { orderCode: code },
+          select: { id: true },
+        });
+        if (!exists) return code;
+      }
     }
   } catch {
-    // Fallback below
+    // Fallback to randomized high-entropy code below
   }
 
-  const rand = Math.floor(1000 + Math.random() * 9000);
-  return `VMC-${rand}-${Date.now().toString().slice(-2)}`;
+  const randSuffix = randomInt(1000, 9999);
+  const timeTail = Date.now().toString().slice(-3);
+  return `VMC-${randSuffix}${timeTail}`;
 }

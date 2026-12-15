@@ -1,5 +1,5 @@
 const APP_VERSION = '1.1.0';
-const CACHE_NAME = 'vani-milk-center-v1.1.0-c23ece7c';
+const CACHE_NAME = 'vani-milk-center-v1.1.0-28d3a490';
 
 const PRECACHE_URLS = [
   '/offline',

@@ -6,6 +6,7 @@ import { getSupabaseServerAdmin } from '@/lib/supabase';
 import { checkRateLimit, getClientIp } from '@/lib/rateLimit';
 import { createNotification } from '@/lib/notifications';
 import { recordAuditLog } from '@/lib/audit';
+import { logEvent } from '@/lib/logger';
 
 export const dynamic = 'force-dynamic';
 
@@ -291,6 +292,10 @@ export async function POST(request: Request) {
 
     revalidatePath('/admin/orders');
     revalidatePath(`/track/${order.orderCode}`);
+    logEvent('info', 'payment.upi_confirmation_submitted', {
+      orderCode: order.orderCode,
+      hasScreenshot: Boolean(screenshotUrl),
+    });
 
     return NextResponse.json({
       success: true,

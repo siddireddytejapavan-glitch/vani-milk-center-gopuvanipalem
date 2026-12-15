@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { revalidatePath } from 'next/cache';
+import { revalidatePath, revalidateTag } from 'next/cache';
 import { prisma, isDatabaseConfigured } from '@/lib/db';
 import { getCurrentAdmin } from '@/lib/auth';
 import { recordAuditLog } from '@/lib/audit';
@@ -135,6 +135,7 @@ export async function POST(request: Request) {
       details: `Published app release v${version} (min supported v${minSupportedVersion})`,
     });
 
+    revalidateTag('version');
     revalidatePath('/admin/updates');
 
     const res = NextResponse.json(

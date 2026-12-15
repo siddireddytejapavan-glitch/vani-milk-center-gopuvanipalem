@@ -244,6 +244,8 @@ model Order {
   @@index([customerPhone, createdAt])
   @@index([deliveryBoyId])
   @@index([status])
+  @@index([status, createdAt])
+  @@index([paymentMethod, paymentStatus])
   @@index([createdAt])
   @@map("orders")
 }

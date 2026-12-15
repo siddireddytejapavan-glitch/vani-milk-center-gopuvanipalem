@@ -192,6 +192,8 @@ CREATE INDEX IF NOT EXISTS orders_customer_id_idx ON public.orders (customer_id)
 CREATE INDEX IF NOT EXISTS orders_customer_phone_idx ON public.orders (customer_phone);
 CREATE INDEX IF NOT EXISTS orders_delivery_boy_id_idx ON public.orders (delivery_boy_id);
 CREATE INDEX IF NOT EXISTS orders_status_idx ON public.orders (status);
+CREATE INDEX IF NOT EXISTS orders_status_created_idx ON public.orders (status, created_at);
+CREATE INDEX IF NOT EXISTS orders_payment_method_status_idx ON public.orders (payment_method, payment_status);
 CREATE INDEX IF NOT EXISTS orders_created_at_idx ON public.orders (created_at);
 
 -- 12. order_items

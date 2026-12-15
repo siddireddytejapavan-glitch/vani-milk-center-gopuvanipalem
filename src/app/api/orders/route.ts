@@ -16,8 +16,16 @@ import { generateUniqueOrderCode } from '@/lib/orderCode';
 import { checkRateLimit, getClientIp } from '@/lib/rateLimit';
 import { createNotification } from '@/lib/notifications';
 import { recordAuditLog } from '@/lib/audit';
+import { logEvent } from '@/lib/logger';
 
 export const dynamic = 'force-dynamic';
+
+class StockConflictError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'StockConflictError';
+  }
+}
 
 export async function POST(request: Request) {
   try {
@@ -312,106 +320,178 @@ export async function POST(request: Request) {
 
     const validPaymentMethod = paymentMethod === 'UPI' ? 'UPI' : 'COD';
     const grandTotal = subtotalAmount + finalDeliveryCharge;
-    const orderCode = await generateUniqueOrderCode();
     const now = new Date();
 
+    let orderCode = await generateUniqueOrderCode();
     let createdOrder: Record<string, unknown> | null = null;
 
     if (isDatabaseConfigured()) {
-      try {
-        createdOrder = await prisma.$transaction(async (tx) => {
-          const customer = await tx.customer.upsert({
-            where: { phone: cleanPhone },
-            update: { name: customerName.trim() },
-            create: { name: customerName.trim(), phone: cleanPhone },
-          });
+      for (let attempt = 0; attempt < 4; attempt += 1) {
+        try {
+          orderCode = await generateUniqueOrderCode(attempt);
+          createdOrder = await prisma.$transaction(async (tx) => {
+            const customer = await tx.customer.upsert({
+              where: { phone: cleanPhone },
+              update: { name: customerName.trim() },
+              create: { name: customerName.trim(), phone: cleanPhone },
+            });
 
-          const assignedBoyId =
-            admin && typeof deliveryBoyId === 'string' && deliveryBoyId
-              ? deliveryBoyId
-              : null;
+            const assignedBoyId =
+              admin && typeof deliveryBoyId === 'string' && deliveryBoyId
+                ? deliveryBoyId
+                : null;
 
-          const order = await tx.order.create({
-            data: {
-              orderCode,
-              customerId: customer.id,
-              customerName: customerName.trim(),
-              customerPhone: cleanPhone,
-              address: address.trim(),
-              landmark: typeof landmark === 'string' && landmark.trim() ? landmark.trim() : null,
-              preferredTime:
-                typeof preferredTime === 'string' && preferredTime.trim()
-                  ? preferredTime.trim()
-                  : null,
-              notes: typeof notes === 'string' && notes.trim() ? notes.trim() : null,
-              subtotalAmount,
-              distanceKm: finalDistanceKm,
-              estimatedMinutes: estimate.estimatedMinutes,
-              deliveryCharge: finalDeliveryCharge,
-              deliveryChargeOverridden,
-              isFirstOrder: estimate.isFirstOrder,
-              totalAmount: grandTotal,
-              paymentMethod: validPaymentMethod,
-              paymentStatus: 'PENDING',
-              customerLat: numLat,
-              customerLng: numLng,
-              shopLat,
-              shopLng,
-              status: 'Placed',
-              placedAt: now,
-              isFunctionOrder,
-              deliveryBoyId: assignedBoyId,
-              idempotencyKey: cleanIdempotencyKey,
-              items: {
-                create: verifiedOrderItems.map((vi) => ({
-                  productId: vi.productId.startsWith('prod-') ? null : vi.productId,
-                  variantId: vi.variantId.startsWith('var-') ? null : vi.variantId,
-                  productName: vi.productName,
-                  packSize: vi.packSize,
-                  quantity: vi.quantity,
-                  unitPrice: vi.unitPrice,
-                  totalPrice: vi.totalPrice,
-                })),
-              },
-              payments: {
-                create: {
-                  method: validPaymentMethod,
-                  amountInr: grandTotal,
-                  status: 'PENDING',
+            // Atomically decrement variant inventory before creating the order to eliminate overselling races
+            for (const vi of verifiedOrderItems) {
+              if (!vi.variantId.startsWith('var-')) {
+                const dec = await tx.productVariant.updateMany({
+                  where: {
+                    id: vi.variantId,
+                    isAvailable: true,
+                    stockQuantity: { gte: vi.quantity },
+                  },
+                  data: { stockQuantity: { decrement: vi.quantity } },
+                });
+                if (dec.count === 0) {
+                  throw new StockConflictError(
+                    `"${vi.productName} (${vi.packSize})" does not have enough stock left.`
+                  );
+                }
+              }
+            }
+
+            const order = await tx.order.create({
+              data: {
+                orderCode,
+                customerId: customer.id,
+                customerName: customerName.trim(),
+                customerPhone: cleanPhone,
+                address: address.trim(),
+                landmark: typeof landmark === 'string' && landmark.trim() ? landmark.trim() : null,
+                preferredTime:
+                  typeof preferredTime === 'string' && preferredTime.trim()
+                    ? preferredTime.trim()
+                    : null,
+                notes: typeof notes === 'string' && notes.trim() ? notes.trim() : null,
+                subtotalAmount,
+                distanceKm: finalDistanceKm,
+                estimatedMinutes: estimate.estimatedMinutes,
+                deliveryCharge: finalDeliveryCharge,
+                deliveryChargeOverridden,
+                isFirstOrder: estimate.isFirstOrder,
+                totalAmount: grandTotal,
+                paymentMethod: validPaymentMethod,
+                paymentStatus: 'PENDING',
+                customerLat: numLat,
+                customerLng: numLng,
+                shopLat,
+                shopLng,
+                status: 'Placed',
+                placedAt: now,
+                isFunctionOrder,
+                deliveryBoyId: assignedBoyId,
+                idempotencyKey: cleanIdempotencyKey,
+                items: {
+                  create: verifiedOrderItems.map((vi) => ({
+                    productId: vi.productId.startsWith('prod-') ? null : vi.productId,
+                    variantId: vi.variantId.startsWith('var-') ? null : vi.variantId,
+                    productName: vi.productName,
+                    packSize: vi.packSize,
+                    quantity: vi.quantity,
+                    unitPrice: vi.unitPrice,
+                    totalPrice: vi.totalPrice,
+                  })),
+                },
+                payments: {
+                  create: {
+                    method: validPaymentMethod,
+                    amountInr: grandTotal,
+                    status: 'PENDING',
+                  },
                 },
               },
-            },
-            include: {
-              items: true,
-              deliveryBoy: {
-                select: { id: true, name: true, phone: true },
-              },
-            },
-          });
-
-          if (assignedBoyId) {
-            await tx.deliveryAssignment.create({
-              data: {
-                orderId: order.id,
-                deliveryBoyId: assignedBoyId,
-                status: 'ASSIGNED',
+              include: {
+                items: true,
+                deliveryBoy: {
+                  select: { id: true, name: true, phone: true },
+                },
               },
             });
+
+            if (assignedBoyId) {
+              await tx.deliveryAssignment.create({
+                data: {
+                  orderId: order.id,
+                  deliveryBoyId: assignedBoyId,
+                  status: 'ASSIGNED',
+                },
+              });
+            }
+
+            return order;
+          });
+          break;
+        } catch (dbErr: unknown) {
+          if (dbErr instanceof StockConflictError) {
+            logEvent('warn', 'order.stock_conflict', { orderCode, reason: dbErr.message });
+            return NextResponse.json({ error: dbErr.message }, { status: 409 });
           }
 
-          for (const vi of verifiedOrderItems) {
-            if (!vi.variantId.startsWith('var-')) {
-              await tx.productVariant.updateMany({
-                where: { id: vi.variantId, stockQuantity: { gte: vi.quantity } },
-                data: { stockQuantity: { decrement: vi.quantity } },
-              });
+          const prismaCode = (dbErr as { code?: string; meta?: { target?: string[] } })?.code;
+          const prismaTarget = (dbErr as { meta?: { target?: string[] } })?.meta?.target || [];
+
+          // Concurrent duplicate idempotency submission: return existing committed order cleanly
+          if (
+            prismaCode === 'P2002' &&
+            cleanIdempotencyKey &&
+            prismaTarget.includes('idempotency_key')
+          ) {
+            const raceWinner = await prisma.order.findUnique({
+              where: { idempotencyKey: cleanIdempotencyKey },
+              include: {
+                items: true,
+                deliveryBoy: { select: { id: true, name: true, phone: true } },
+              },
+            });
+            if (raceWinner) {
+              return NextResponse.json(
+                {
+                  message: 'Order already created',
+                  duplicatePrevented: true,
+                  order: raceWinner,
+                  orderCode: raceWinner.orderCode,
+                  subtotal: raceWinner.subtotalAmount,
+                  distanceKm: raceWinner.distanceKm,
+                  deliveryCharge: raceWinner.deliveryCharge,
+                  grandTotal: raceWinner.totalAmount,
+                  paymentMethod: raceWinner.paymentMethod,
+                  paymentStatus: raceWinner.paymentStatus,
+                },
+                { status: 200 }
+              );
             }
           }
 
-          return order;
-        });
+          // Order code collision under concurrency: retry with fresh code
+          if (prismaCode === 'P2002' && attempt < 3) {
+            continue;
+          }
 
-        await Promise.all([
+          logEvent('error', 'order.create_db_error', {
+            code: prismaCode || 'unknown',
+            attempt,
+          });
+          if (attempt === 3) {
+            return NextResponse.json(
+              { error: 'Unable to save your order right now. Please try again.' },
+              { status: 503 }
+            );
+          }
+        }
+      }
+
+      if (createdOrder) {
+        await Promise.allSettled([
           createNotification({
             targetRole: 'ADMIN',
             title: `New Order ${orderCode}`,
@@ -424,22 +504,22 @@ export async function POST(request: Request) {
             title: `Order ${orderCode} Placed`,
             body: 'Your fresh dairy order has been received by Vani Milk Center.',
           }),
+          admin
+            ? recordAuditLog({
+                actorRole: 'ADMIN',
+                actorId: admin.userId,
+                action: 'CREATE_ORDER',
+                entityType: 'Order',
+                entityId: String(createdOrder.id || ''),
+                details: `Created order ${orderCode} (₹${grandTotal})`,
+              })
+            : Promise.resolve(),
         ]);
-
-        if (admin) {
-          await recordAuditLog({
-            actorRole: 'ADMIN',
-            actorId: admin.userId,
-            action: 'CREATE_ORDER',
-            entityType: 'Order',
-            entityId: String(createdOrder.id || ''),
-            details: `Created order ${orderCode} (₹${grandTotal})`,
-          });
-        }
-      } catch (dbErr) {
-        if (process.env.NODE_ENV !== 'production') {
-          console.warn('Database write skipped during order creation:', dbErr);
-        }
+        logEvent('info', 'order.created', {
+          orderCode,
+          paymentMethod: validPaymentMethod,
+          grandTotal,
+        });
       }
     }
 
@@ -588,7 +668,11 @@ export async function GET(request: Request) {
       ];
     }
 
-    const [orders, allSummaryOrders] = await Promise.all([
+    const pageParam = Math.max(1, parseInt(searchParams.get('page') || '1', 10) || 1);
+    const limitParam = Math.min(200, Math.max(1, parseInt(searchParams.get('limit') || '100', 10) || 100));
+    const skip = (pageParam - 1) * limitParam;
+
+    const [orders, totalOrders, groupedSummary] = await Promise.all([
       prisma.order.findMany({
         where: whereClause,
         include: {
@@ -598,31 +682,34 @@ export async function GET(request: Request) {
           },
         },
         orderBy: { createdAt: 'desc' },
+        take: limitParam,
+        skip,
       }),
-      prisma.order.findMany({
+      prisma.order.count({ where: whereClause }),
+      prisma.order.groupBy({
+        by: ['paymentMethod', 'paymentStatus'],
         where: { status: { not: 'Cancelled' } },
-        select: {
-          paymentMethod: true,
-          paymentStatus: true,
-          totalAmount: true,
-        },
+        _sum: { totalAmount: true },
+        _count: { _all: true },
       }),
     ]);
 
-    const paymentSummary = allSummaryOrders.reduce(
-      (acc, o) => {
-        if (o.paymentStatus === 'PAID') {
-          acc.confirmedPaidTotal += o.totalAmount;
-          acc.confirmedPaidCount += 1;
-        } else if (o.paymentStatus === 'VERIFICATION_PENDING') {
-          acc.verificationPendingTotal += o.totalAmount;
-          acc.verificationPendingCount += 1;
-        } else if (o.paymentMethod === 'COD' && o.paymentStatus === 'PENDING') {
-          acc.codPendingTotal += o.totalAmount;
-          acc.codPendingCount += 1;
-        } else if (o.paymentMethod === 'UPI' && o.paymentStatus === 'PENDING') {
-          acc.upiPendingTotal += o.totalAmount;
-          acc.upiPendingCount += 1;
+    const paymentSummary = groupedSummary.reduce(
+      (acc, grp) => {
+        const sum = grp._sum.totalAmount || 0;
+        const cnt = grp._count._all || 0;
+        if (grp.paymentStatus === 'PAID') {
+          acc.confirmedPaidTotal += sum;
+          acc.confirmedPaidCount += cnt;
+        } else if (grp.paymentStatus === 'VERIFICATION_PENDING') {
+          acc.verificationPendingTotal += sum;
+          acc.verificationPendingCount += cnt;
+        } else if (grp.paymentMethod === 'COD' && grp.paymentStatus === 'PENDING') {
+          acc.codPendingTotal += sum;
+          acc.codPendingCount += cnt;
+        } else if (grp.paymentMethod === 'UPI' && grp.paymentStatus === 'PENDING') {
+          acc.upiPendingTotal += sum;
+          acc.upiPendingCount += cnt;
         }
         return acc;
       },
@@ -638,7 +725,16 @@ export async function GET(request: Request) {
       }
     );
 
-    return NextResponse.json({ orders, paymentSummary });
+    return NextResponse.json({
+      orders,
+      paymentSummary,
+      pagination: {
+        page: pageParam,
+        limit: limitParam,
+        total: totalOrders,
+        totalPages: Math.max(1, Math.ceil(totalOrders / limitParam)),
+      },
+    });
   } catch (error) {
     console.warn('Error fetching orders:', (error as Error)?.message || error);
     return NextResponse.json({ orders: [] });

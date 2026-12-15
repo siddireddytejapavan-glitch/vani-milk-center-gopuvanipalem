@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { prisma, isDatabaseConfigured } from '@/lib/db';
 import { verifyPassword, signToken, AUTH_COOKIE_NAME } from '@/lib/auth';
 import { checkRateLimit, getClientIp } from '@/lib/rateLimit';
+import { logEvent } from '@/lib/logger';
 
 export const dynamic = 'force-dynamic';
 
@@ -93,11 +94,14 @@ export async function POST(request: Request) {
     }
 
     if (!isValid) {
+      logEvent('warn', 'admin.login_failed', { ip });
       return NextResponse.json(
         { error: 'Invalid email or password.' },
         { status: 401 }
       );
     }
+
+    logEvent('info', 'admin.login_success', { userId: sessionUser.id });
 
     const token = signToken({
       userId: sessionUser.id,
@@ -115,7 +119,10 @@ export async function POST(request: Request) {
       name: AUTH_COOKIE_NAME,
       value: token,
       httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
+      secure:
+        process.env.VERCEL === '1' ||
+        request.headers.get('x-forwarded-proto') === 'https' ||
+        request.url.startsWith('https://'),
       sameSite: 'lax',
       path: '/',
       maxAge: 60 * 60 * 24 * 7,

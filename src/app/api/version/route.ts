@@ -1,9 +1,32 @@
 import { NextResponse } from 'next/server';
+import { unstable_cache } from 'next/cache';
 import { prisma, isDatabaseConfigured } from '@/lib/db';
 import versionMeta from '@/lib/version-meta.json';
 import { APP_NAME, compareVersions, type VersionInfoPayload } from '@/lib/version';
 
 export const dynamic = 'force-dynamic';
+
+const getCachedLatestRelease = unstable_cache(
+  async () => {
+    if (!isDatabaseConfigured()) return null;
+    try {
+      return await prisma.appRelease.findFirst({
+        where: { isActive: true },
+        orderBy: { deployedAt: 'desc' },
+        select: {
+          version: true,
+          minSupportedVersion: true,
+          releaseNotes: true,
+          deployedAt: true,
+        },
+      });
+    } catch {
+      return null;
+    }
+  },
+  ['app-version-latest-release'],
+  { revalidate: 30, tags: ['version'] }
+);
 
 export async function GET() {
   const deployedVersion = versionMeta.version || '1.1.0';
@@ -15,31 +38,19 @@ export async function GET() {
   let releaseNotes = 'Automatic updates, COD & Shop UPI QR checkout, and live delivery tracking.';
   let activeDeployedAt = deployedAt;
 
-  if (isDatabaseConfigured()) {
-    try {
-      const latestRelease = await prisma.appRelease.findFirst({
-        where: { isActive: true },
-        orderBy: { deployedAt: 'desc' },
-        select: {
-          version: true,
-          minSupportedVersion: true,
-          releaseNotes: true,
-          deployedAt: true,
-        },
-      });
-      if (latestRelease) {
-        if (compareVersions(latestRelease.version, deployedVersion) >= 0) {
-          latestVersion = latestRelease.version;
-        }
-        minSupportedVersion = latestRelease.minSupportedVersion || '1.0.0';
-        if (latestRelease.releaseNotes) {
-          releaseNotes = latestRelease.releaseNotes;
-        }
-        activeDeployedAt = latestRelease.deployedAt.toISOString();
-      }
-    } catch {
-      // Fall back silently to static build metadata when offline/DB unreachable
+  const latestRelease = await getCachedLatestRelease();
+  if (latestRelease) {
+    if (compareVersions(latestRelease.version, deployedVersion) >= 0) {
+      latestVersion = latestRelease.version;
     }
+    minSupportedVersion = latestRelease.minSupportedVersion || '1.0.0';
+    if (latestRelease.releaseNotes) {
+      releaseNotes = latestRelease.releaseNotes;
+    }
+    activeDeployedAt =
+      latestRelease.deployedAt instanceof Date
+        ? latestRelease.deployedAt.toISOString()
+        : String(latestRelease.deployedAt);
   }
 
   const payload: VersionInfoPayload = {

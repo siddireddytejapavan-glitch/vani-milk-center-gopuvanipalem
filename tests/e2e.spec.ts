@@ -392,4 +392,32 @@ test.describe('Vani Milk Center — Storefront, Security, PWA & Scenarios A–K'
     await expect(page.getByTestId('app-update-prompt')).toHaveCount(0);
     await expect(page.locator('#cart-name')).toHaveValue('Checkout User');
   });
+
+  test('Enterprise Security & Health: Security headers, X-Powered-By removal, CSRF origin guard & /api/health', async ({ request }) => {
+    const homeRes = await request.get('/');
+    expect(homeRes.status()).toBe(200);
+    const headers = homeRes.headers();
+    expect(headers['x-powered-by']).toBeUndefined();
+    expect(headers['x-content-type-options']).toBe('nosniff');
+    expect(headers['x-frame-options']).toBe('SAMEORIGIN');
+    expect(headers['content-security-policy']).toContain("default-src 'self'");
+
+    const healthRes = await request.get('/api/health');
+    expect([200, 503]).toContain(healthRes.status());
+    const hJson = await healthRes.json();
+    expect(hJson.service).toBe('vani-milk-center');
+    expect(['connected', 'unconfigured', 'unreachable']).toContain(hJson.database);
+
+    // Cross-origin CSRF attack on state-changing endpoint must be rejected (403)
+    const csrfRes = await request.post('/api/orders', {
+      headers: { Origin: 'https://evil-attacker.example' },
+      data: { customerName: 'Attacker' },
+    });
+    expect(csrfRes.status()).toBe(403);
+
+    // Private API routes must return no-store cache headers
+    const adminApiRes = await request.get('/api/orders');
+    expect(adminApiRes.status()).toBe(401);
+    expect(adminApiRes.headers()['cache-control'] || '').toContain('no-store');
+  });
 });
