@@ -50,6 +50,13 @@ function createMainWindow() {
           accelerator: 'CmdOrCtrl+P',
           click: () => win.webContents.print({ silent: false, printBackground: true }),
         },
+        {
+          label: 'Check & Apply App Update',
+          click: async () => {
+            await win.webContents.session.clearCache();
+            win.webContents.reloadIgnoringCache();
+          },
+        },
         { type: 'separator' },
         { role: 'reload' },
         { role: 'quit' },
@@ -67,6 +74,16 @@ ipcMain.handle('print-receipt', async (event) => {
   const win = BrowserWindow.fromWebContents(event.sender);
   if (win) {
     win.webContents.print({ silent: false, printBackground: true });
+    return true;
+  }
+  return false;
+});
+
+ipcMain.handle('clear-cache-and-reload', async (event) => {
+  const win = BrowserWindow.fromWebContents(event.sender);
+  if (win) {
+    await win.webContents.session.clearCache();
+    win.webContents.reloadIgnoringCache();
     return true;
   }
   return false;

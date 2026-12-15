@@ -5,6 +5,7 @@ import { CartProvider } from '@/context/CartContext';
 import { ShopSettingsProvider } from '@/context/ShopSettingsContext';
 import { LanguageProvider } from '@/context/LanguageContext';
 import { getAllProductsAndCategories, getShopSettings } from '@/lib/catalog';
+import AppUpdater from '@/components/AppUpdater';
 
 const poppins = Poppins({
   subsets: ['latin'],
@@ -107,7 +108,10 @@ export default async function RootLayout({
       <body className="min-h-screen bg-white text-[#1F2933] antialiased selection:bg-[#EAF2FB] selection:text-[#1E5FA8]">
         <ShopSettingsProvider initialSettings={settings} initialMenuProducts={menuProducts}>
           <LanguageProvider>
-            <CartProvider>{children}</CartProvider>
+            <CartProvider>
+              {children}
+              <AppUpdater />
+            </CartProvider>
           </LanguageProvider>
         </ShopSettingsProvider>
       </body>

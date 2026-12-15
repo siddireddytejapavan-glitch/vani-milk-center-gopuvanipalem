@@ -462,3 +462,18 @@ model Review {
   @@index([isApproved])
   @@map("reviews")
 }
+
+// 23. app_releases
+model AppRelease {
+  id                  String   @id @default(cuid())
+  version             String
+  buildId             String   @map("build_id")
+  minSupportedVersion String   @default("1.0.0") @map("min_supported_version")
+  releaseNotes        String?  @map("release_notes")
+  isActive            Boolean  @default(true) @map("is_active")
+  deployedBy          String?  @map("deployed_by")
+  deployedAt          DateTime @default(now()) @map("deployed_at")
+
+  @@index([isActive, deployedAt])
+  @@map("app_releases")
+}

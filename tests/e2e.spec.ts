@@ -343,4 +343,53 @@ test.describe('Vani Milk Center — Storefront, Security, PWA & Scenarios A–K'
     });
     expect(badConfirm.status()).toBe(400);
   });
+
+  test('Auto-Update System: /api/version, sw.js headers, admin auth guard, and non-disruptive checkout update prompt', async ({ page, request }) => {
+    const versionRes = await request.get('/api/version');
+    expect(versionRes.status()).toBe(200);
+    expect(versionRes.headers()['cache-control'] || '').toContain('no-store');
+    const vJson = await versionRes.json();
+    expect(vJson.version).toBeTruthy();
+    expect(vJson.buildId).toBeTruthy();
+
+    const swRes = await request.get('/sw.js');
+    expect(swRes.status()).toBe(200);
+    expect(swRes.headers()['cache-control'] || '').toContain('no-store');
+
+    const unauthAdminVer = await request.get('/api/admin/version');
+    expect(unauthAdminVer.status()).toBe(401);
+
+    // Mock newer server release while user is actively checking out -> must NOT auto-reload or clear cart
+    await page.route('**/api/version', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          appName: 'Vani Milk Center',
+          version: '9.9.9',
+          buildId: '9.9.9-e2etest',
+          latestVersion: '9.9.9',
+          minSupportedVersion: '1.0.0',
+          releaseNotes: 'Test release',
+          deployedAt: new Date().toISOString(),
+          platforms: { web: 'auto', pwa: 'service-worker', android: 'capacitor-live-and-play', desktop: 'electron-live-sync' },
+        }),
+      });
+    });
+
+    await page.goto('/products');
+    await page.getByRole('button', { name: 'EN', exact: true }).click();
+    await page.locator('button', { hasText: /Add to Cart/i }).first().click();
+    await page.goto('/cart');
+    await page.fill('#cart-name', 'Checkout User');
+
+    // Update prompt waits politely with Update Now & Later (takes ~3.5s initial check)
+    await expect(page.getByTestId('app-update-prompt')).toBeVisible({ timeout: 10000 });
+    await expect(page.locator('#cart-name')).toHaveValue('Checkout User');
+
+    // Dismissing preserves cart and typed input
+    await page.getByTestId('app-update-prompt').getByRole('button', { name: 'Later', exact: true }).click();
+    await expect(page.getByTestId('app-update-prompt')).toHaveCount(0);
+    await expect(page.locator('#cart-name')).toHaveValue('Checkout User');
+  });
 });

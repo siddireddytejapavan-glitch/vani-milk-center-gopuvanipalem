@@ -21,6 +21,7 @@ import {
   BarChart3,
   ClipboardList,
   Bell,
+  RefreshCw,
 } from 'lucide-react';
 import InstallAppButton from '@/components/customer/InstallAppButton';
 
@@ -83,6 +84,7 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
     { name: 'Delivery Boys', href: '/admin/delivery-boys', icon: Truck },
     { name: 'Reports & CSV', href: '/admin/reports', icon: BarChart3 },
     { name: 'Audit Logs', href: '/admin/audit-logs', icon: ClipboardList },
+    { name: 'App Updates', href: '/admin/updates', icon: RefreshCw },
     { name: 'Shop Settings', href: '/admin/settings', icon: Settings },
   ];
 

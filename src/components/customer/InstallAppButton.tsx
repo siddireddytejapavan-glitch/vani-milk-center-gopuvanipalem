@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { Download, RefreshCw, X } from 'lucide-react';
+import { Download, X } from 'lucide-react';
 import { useLanguage } from '@/context/LanguageContext';
 
 interface BeforeInstallPromptEvent extends Event {
@@ -36,7 +36,6 @@ export default function InstallAppButton({
   );
   const [isInstalled, setIsInstalled] = useState(false);
   const [showGuideModal, setShowGuideModal] = useState(false);
-  const [waitingWorker, setWaitingWorker] = useState<ServiceWorker | null>(null);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -59,29 +58,6 @@ export default function InstallAppButton({
     window.addEventListener('beforeinstallprompt', handleBeforeInstall);
     window.addEventListener('appinstalled', handleAppInstalled);
 
-    if ('serviceWorker' in navigator && process.env.NODE_ENV === 'production') {
-      navigator.serviceWorker
-        .register('/sw.js')
-        .then((registration) => {
-          if (registration.waiting) {
-            setWaitingWorker(registration.waiting);
-          }
-          registration.addEventListener('updatefound', () => {
-            const newWorker = registration.installing;
-            if (!newWorker) return;
-            newWorker.addEventListener('statechange', () => {
-              if (
-                newWorker.state === 'installed' &&
-                navigator.serviceWorker.controller
-              ) {
-                setWaitingWorker(newWorker);
-              }
-            });
-          });
-        })
-        .catch(() => {});
-    }
-
     return () => {
       window.removeEventListener('beforeinstallprompt', handleBeforeInstall);
       window.removeEventListener('appinstalled', handleAppInstalled);
@@ -98,13 +74,6 @@ export default function InstallAppButton({
       return;
     }
     setShowGuideModal(true);
-  };
-
-  const applySwUpdate = () => {
-    if (!waitingWorker) return;
-    waitingWorker.postMessage({ type: 'SKIP_WAITING' });
-    setWaitingWorker(null);
-    window.location.reload();
   };
 
   const displayLabel = label || t('pwa.installBtn');
@@ -130,20 +99,6 @@ export default function InstallAppButton({
           <Download className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
           <span>{displayLabel}</span>
         </button>
-      )}
-
-      {waitingWorker && (
-        <div className="fixed bottom-20 md:bottom-5 left-4 z-50 bg-[#1E5FA8] text-white px-4 py-3 rounded-2xl shadow-lg flex items-center gap-3 text-xs font-bold">
-          <span>New app update ready</span>
-          <button
-            type="button"
-            onClick={applySwUpdate}
-            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#2E9E5B] text-white cursor-pointer"
-          >
-            <RefreshCw className="w-3 h-3" aria-hidden="true" />
-            <span>Update</span>
-          </button>
-        </div>
       )}
 
       {showGuideModal && (
