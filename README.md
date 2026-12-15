@@ -1,30 +1,29 @@
-# Vani Milk Center, Gopuvanipalem — Dairy Management & Delivery Platform
+# Vani Milk Center, Gopuvanipalem — Smart Dairy E-Commerce & Delivery Platform
 
-Production Next.js 15 (App Router) + React 19 + Tailwind CSS + Prisma + Supabase platform for **Vani Milk Center, Gopuvanipalem, AP 521002** (`https://vani-milk-center-gopuvanipalem.vercel.app/`).
+Production Next.js 15 (App Router) + React 19 + Tailwind CSS + Prisma + Supabase PostgreSQL platform for **Vani Milk Center, Gopuvanipalem, AP 521002** (`https://vani-milk-center-gopuvanipalem.vercel.app/`).
 
 ## Key Applications & Routes
 
 1. **Customer Web & Installable PWA** (`/`, `/products`, `/cart`, `/track/[id]`, `/qr`, `/offline`)
-   - Multi-language UI: Telugu default (`te`), English (`en`), Hindi (`hi`) with 100% dictionary-driven strings.
-   - 3D splash hero animation (`framer-motion`, reduced-motion safe), live IST Open/Closed badge, Today's Milk/Curd strip.
-   - Pack-size picker with live price updates, Add to Cart + Buy Now, Function bucket curd WhatsApp form, Monthly Milk Subscriptions (`/api/subscriptions`).
-   - Guest + WhatsApp checkout with Landmark, Preferred Time slot, COD/UPI payment selection, GPS pin/Use My Location, server-side route distance & delivery charge calculation (free within 1 km for 1st order, configurable ₹8/km rounded up to ₹5 beyond 1 km).
-   - 7-step live order tracking (`/track/[id]`) with active delivery GPS map, ETA, customer notification feed, and Call/WhatsApp shop buttons.
+   - Multi-language UI: Telugu default (`te`), English (`en`), Hindi (`hi`) with 100% dictionary-driven copy.
+   - Live IST Open/Closed badge, Today's Milk/Curd price strip, pack-size picker with live price updates, Function curd buckets, and Monthly Milk Subscriptions (`/api/subscriptions`).
+   - Checkout supports **Cash on Delivery (COD)** and **Shop UPI QR Payment** (`public/images/shop-upi-qr.jpg`) with UTR & screenshot verification (`VERIFICATION_PENDING` until owner-verified), idempotency duplicate protection, atomic stock decrements, and server-side Google Maps route distance/delivery fee calculation.
+   - 7-step live order tracking (`/track/[id]`) with active rider GPS map, ETA, payment verification status, and Call/WhatsApp shop buttons.
+   - Automatic, checkout-safe desktop & PWA version synchronization (`AppUpdater`, `/api/version`, `public/sw.js`).
 
 2. **Delivery Partner Mobile Portal** (`/delivery`)
-   - Supports Quick Token (`VM-XXXX`), Employee ID + Password sign-in (`/api/delivery/auth/login`), and single-use expiring SHA-256 Invitation Token activation (`/api/delivery/auth/activate`).
-   - Full workflow (`Accepted -> Picked up -> Out for delivery -> Delivered`) plus `Rejected` / `Failed` with mandatory reason.
-   - Explicit GPS sharing consent + battery-throttled location updates + offline `localStorage` queue auto-flushed on reconnect; stops tracking automatically on completion.
+   - Quick Token (`VM-XXXX`), Employee ID + Password login (`/api/delivery/auth/login`), and single-use expiring SHA-256 invitation token activation (`/api/delivery/auth/activate`).
+   - Delivery workflow (`Accepted -> Picked up -> Out for delivery -> Delivered`) plus `Rejected` / `Failed` with reason and throttled GPS tracking.
 
 3. **Owner-Only Admin Dashboard** (`/admin`)
-   - Overview KPIs, Orders & Delivery Tracking (with charge override & charge tester), Products & Variants, Inventory Stock Alerts, Categories, Subscriptions (+ duplicate-safe daily delivery generator), Delivery Boys & Secure Tokens, Distance Fee Rules, Reports & CSV Export/Print, Audit Logs, In-App Notifications, and Shop Settings.
-   - Protected by Edge JWT verification, `httpOnly` cookies, and rate-limited login; never linked on public storefront pages.
+   - Overview KPIs, Orders & Payment Verification (`COD` & `UPI` UTR/screenshot review), Products & Variants, Inventory Stock Alerts, Categories, Subscriptions, Delivery Boys & Tokens, App Updates (`/admin/updates`), Reports & CSV Export/Print, Audit Logs, and Shop Settings (`/admin/settings`).
+   - Secured behind Edge JWT middleware, `HttpOnly`/`Secure` cookies, CSRF origin validation, rate-limited logins, and strict `no-store` private API headers.
 
-4. **Mobile & Desktop Packaging**
-   - **Android (Capacitor)**: Separate `capacitor.customer.config.ts` and `capacitor.delivery.config.ts` — see `ANDROID_BUILD_GUIDE.md`.
-   - **Windows Desktop (Electron)**: Counter & receipt printing wrapper in `desktop/` — see `DESKTOP_BUILD_GUIDE.md`.
+4. **Android & Desktop Wrappers**
+   - **Android (Capacitor):** `capacitor.customer.config.ts`, `capacitor.delivery.config.ts`, `capacitor.admin.config.ts`.
+   - **Windows Desktop (Electron):** Shop counter & receipt printing app in `desktop/`.
 
-## Local Development
+## Local Development & Verification
 
 ```bash
 npm install
@@ -32,4 +31,15 @@ npx prisma generate
 npm run dev
 ```
 
-See `PROJECT_AUDIT.md`, `DATABASE_SCHEMA.md`, `API_SETUP.md`, `DEPLOYMENT_GUIDE.md`, and `TEST_REPORT.md` for architecture, database setup, and test status.
+Verification scripts:
+
+```bash
+npx tsc --noEmit
+npm run lint
+npm run build
+node scripts/test-http-endpoints.js
+node scripts/load-test.js
+npx playwright test
+```
+
+See [DEPLOYMENT_GUIDE.md](DEPLOYMENT_GUIDE.md) for Vercel environment variables, database setup, and production deployment steps.
